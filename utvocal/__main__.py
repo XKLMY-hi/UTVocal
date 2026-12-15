@@ -13,6 +13,49 @@ def curve(path, scalar, parser):
     return values
 
 
+def score_command(args, parser):
+    import time
+    from .dsp import SR
+    from .score import layout, pitch_plan, read_ust
+    from .voicebank import scan
+
+    dst = args.destination
+    expected = ".wav" if args.action == "render" else ".json"
+    if dst.suffix.lower() != expected or dst.resolve().is_relative_to(args.bank.resolve()):
+        parser.error(f"Write a {expected} file outside the voicebank")
+    score = read_ust(args.score, args.ust_encoding)
+    if args.action == "plan":
+        units = layout(score, scan(args.bank, args.encoding))
+        lead = max(0, -units[0].start)
+        pitch = pitch_plan(units, score.samples, lead, flat=args.flat)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("x", encoding="utf8") as f:
+            json.dump(pitch.tolist(), f, allow_nan=False)
+        print(f"{len(pitch)} frames, absolute cents relative to A4, lead {lead} samples")
+        return
+
+    import soundfile as sf
+    import torch
+    from .inference import LocalCodec
+    from .phrase import PhraseRenderer
+
+    torch.set_num_threads(4)
+    codec = LocalCodec(args.checkpoint, args.device, pitch_head=args.pitch_head)
+    renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
+    phrase = renderer.prepare(score, flat=args.flat)
+    pitch = curve(args.pitch, None, parser)
+    if args.device == "cuda":
+        torch.cuda.synchronize()
+    start = time.perf_counter()
+    audio = renderer.render(phrase, pitch)
+    elapsed = 1000*(time.perf_counter()-start)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with dst.open("xb") as f:
+        sf.write(f, audio, SR, format="WAV", subtype="FLOAT")
+    print(f"{dst} | {phrase.samples} samples @ {SR} Hz | lead {phrase.lead} | "
+          f"{len(phrase.units)} notes | {renderer.cache_hits} cached units | render {elapsed:.1f} ms")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="UTVocal 48 kHz research codec")
     sub = parser.add_subparsers(dest="action", required=True)
@@ -20,6 +63,21 @@ def main(argv=None):
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
     scan.add_argument("--encoding", help="Fallback for unmarked text, e.g. cp932 or gb18030")
+    for action in ("plan", "render"):
+        cmd = sub.add_parser(action, help="Prepare pitch JSON or sing a single-track UST phrase")
+        cmd.add_argument("bank", type=Path)
+        cmd.add_argument("score", type=Path)
+        cmd.add_argument("destination", type=Path)
+        cmd.add_argument("--encoding", help="Voicebank text encoding")
+        cmd.add_argument("--ust-encoding", help="UST text encoding")
+        tuning = cmd.add_mutually_exclusive_group()
+        tuning.add_argument("--flat", action="store_true", help="Disable rule-based transitions and vibrato")
+        if action == "render":
+            tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
+            cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
+            cmd.add_argument("--checkpoint", type=Path, required=True)
+            cmd.add_argument("--pitch-head", type=Path, required=True)
+            cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     for action in ("encode", "decode", "reconstruct"):
         cmd = sub.add_parser(action)
         cmd.add_argument("source", type=Path)
@@ -43,6 +101,11 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
+    if args.action in ("plan", "render"):
+        try:
+            return score_command(args, parser)
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
     if args.action == "scan":
         from .voicebank import scan as inventory
         if dst.suffix.lower() != ".json" or dst.resolve().is_relative_to(args.source.resolve()):

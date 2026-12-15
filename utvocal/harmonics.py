@@ -68,29 +68,35 @@ class HarmonicHead(nn.Module):
         condition = torch.cat([detail, cents / 1200], -1)
         return self.net(condition) - self.orders.log() * 1.5
 
-    def render(self, model, spec, params, shift, *, lock_phase=False):
-        strength = confidence(params)
-        target = params[..., 23:24] + shift
+    def oscillator(self, detail, target, strength, rms, quadrature=None):
         hz = 440 * torch.exp2(target / 1200)
         freq = hz * self.orders
         fade = ((6500 - freq)/1000).clamp(0, 1)
-        amp = self(features(spec, params), target).clamp(-14, 4).exp() * fade
-        rms = torch.exp(5*params[..., :1])
+        amp = self(detail, target).clamp(-14, 4).exp() * fade
         amp = F.normalize(amp, dim=-1) * rms * math.sqrt(2)
-        length = params.size(1) * HOP
+        length = detail.size(1) * HOP
         phase = phase_track(hz, strength, length) * self.orders
+        if quadrature is not None:
+            # Interpolate quadratures, avoiding angle wrapping around +/- pi.
+            real = expand(amp*strength*quadrature[0], length)
+            imag = expand(amp*strength*quadrature[1], length)
+            return (phase.cos()*real - phase.sin()*imag).sum(-1)
+        return (phase.sin() * expand(amp*strength, length)).sum(-1)
+
+    @staticmethod
+    def residual(spec, strength):
+        bins = torch.arange(spec.size(-1), device=spec.device) * (SR / FFT)
+        low = ((6500 - bins)/1000).clamp(0, 1)
+        return spec * (1 - strength*low)
+
+    def render(self, model, spec, params, shift, *, lock_phase=False):
+        strength = confidence(params)
+        target = params[..., 23:24] + shift
+        quadrature = None
         if lock_phase:
             original = 440 * torch.exp2(params[..., 23:24] / 1200)
             offsets = phase_offsets(model, spec, original, strength, self.orders)
-            # Interpolate quadratures, avoiding angle wrapping around +/- pi.
-            real = expand(amp*strength*offsets.cos(), length)
-            imag = expand(amp*strength*offsets.sin(), length)
-            voice = (phase.cos()*real - phase.sin()*imag).sum(-1)
-        else:
-            voice = (phase.sin() * expand(amp*strength, length)).sum(-1)
-
-        # Keep the frozen phase-bearing signal for unvoiced and high-frequency bins.
-        bins = torch.arange(spec.size(-1), device=spec.device) * (SR / FFT)
-        low = ((6500 - bins)/1000).clamp(0, 1)
-        remaining = spec * (1 - strength*low)
-        return model.synthesize(remaining) + voice
+            quadrature = offsets.cos(), offsets.sin()
+        voice = self.oscillator(features(spec, params), target, strength,
+                                torch.exp(5*params[..., :1]), quadrature)
+        return model.synthesize(self.residual(spec, strength)) + voice

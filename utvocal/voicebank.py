@@ -7,6 +7,10 @@ import re
 import soundfile as sf
 
 
+class MissingAlias(ValueError):
+    """A fallback may be tried for missing aliases, never for ambiguous ones."""
+
+
 def resolve_entry(report, alias, note=None):
     """Try the mapped alias first, then the literal alias. Never guess a duplicate."""
     names = [alias]
@@ -22,7 +26,7 @@ def resolve_entry(report, alias, note=None):
             raise ValueError(f"Ambiguous alias {name!r}, narrow the input directory")
         if entries:
             return entries[0]
-    raise ValueError(f"Missing alias {alias!r}, check the scan diagnostics")
+    raise MissingAlias(f"Missing alias {alias!r}, check the scan diagnostics")
 
 
 def _lines(path, encoding):
