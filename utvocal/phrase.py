@@ -32,6 +32,7 @@ class V2Source:
     controls: torch.Tensor
     residual: torch.Tensor
     quadrature: torch.Tensor | None
+    upper: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +95,10 @@ class PhraseRenderer:
                     raise ValueError("Cached packet incompatible with codec")
                 if isinstance(self.codec, V2Codec) and packet.mode != self.codec.mode:
                     raise ValueError("Wrong analysis mode in cached packet")
+                if isinstance(self.codec,V2Codec) and (
+                        (packet.upper_periodic is not None)!=self.codec.retune_upper
+                        or (packet.upper_share is not None)!=self.codec.split_high):
+                    raise ValueError("Mismatched upper-band controls in cached packet")
                 self.cache_hits += 1
                 return packet
         packet = self.codec.encode(load_audio(path, start=start, stop=end, resampler=self.codec.resampler))
@@ -108,7 +113,7 @@ class PhraseRenderer:
             return self.sources[key]
         packet = self._packet(self.bank/key[0], key[1], key[2])
         if isinstance(self.codec, V2Codec):
-            source = V2Source(packet.samples, *self.codec.prepare(packet))
+            source = V2Source(packet.samples,*self.codec.prepare(packet),self.codec.upper(packet))
             self.sources[key] = source
             return source
         model, head, device = self.codec.model, self.codec.head, self.codec.device
@@ -156,7 +161,8 @@ class PhraseRenderer:
         residual = source.residual.index_select(1, pos.round().long())
         if isinstance(source, V2Source):
             q = None if source.quadrature is None else warp(source.quadrature)
-            audio = self.codec.model.render(residual, warp(source.controls), cents, q)
+            upper = None if source.upper is None else warp(source.upper)
+            audio = self.codec.render(residual,warp(source.controls),cents,q,upper)
         else:
             level = warp(source.level)
             voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),

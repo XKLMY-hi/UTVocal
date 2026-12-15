@@ -45,7 +45,8 @@ def score_command(args, parser):
     from .phrase import PhraseRenderer
 
     torch.set_num_threads(4)
-    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head, mode=args.mode)
+    codec = open_codec(args.checkpoint,args.device,pitch_head=args.pitch_head,mode=args.mode,
+                       retune_upper=args.retune_upper)
     if args.mode == "material" and (args.pitch or tuner):
         parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
     renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
@@ -83,6 +84,7 @@ def main(argv=None):
         if action == "render":
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
+            cmd.add_argument("--retune-upper",action="store_true",help="V2 pitched voices, also move high harmonics")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
             cmd.add_argument("--mode", choices=("auto", "mixed", "material"), default="auto",
@@ -104,6 +106,7 @@ def main(argv=None):
             gain.add_argument("--gain-db", type=float, default=0., help="Output gain in dB")
             gain.add_argument("--gain-curve", type=Path, help="JSON array of dB gains at 200 Hz")
         if action != "decode":
+            cmd.add_argument("--retune-upper",action="store_true",help="V2 pitched voices, also move high harmonics")
             cmd.add_argument("--mode", choices=("auto", "mixed", "material"), default="auto",
                              help="V2 mixed for noisy pitched voices, material for unpitched sounds")
             cmd.add_argument("--alias", help="Read this oto alias from a voicebank directory")
@@ -140,7 +143,7 @@ def main(argv=None):
 
     torch.set_num_threads(4)
     codec = open_codec(args.checkpoint, args.device, pitch_head=getattr(args, "pitch_head", None),
-                       mode=getattr(args, "mode", "auto"))
+                       mode=getattr(args,"mode","auto"),retune_upper=getattr(args,"retune_upper",False))
     if args.action == "decode":
         packet = codec.packet_type.load(args.source)
     else:

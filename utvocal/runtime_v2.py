@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from . import analysis_v2 as ac
-from . import bandwidth, mixed, resampling
+from . import bandwidth, mixed, resampling, upper_pitch
 from .dsp import HOP, expand
 from .inference import STRIDE, control_curve
 from .provenance import sha256
@@ -26,6 +26,7 @@ class V2Packet:
     angles: np.ndarray | None = None
     floor: np.ndarray | None = None
     upper_share: np.ndarray | None = None
+    upper_periodic: np.ndarray | None = None
 
     def validate(self):
         blocks = (self.samples+STRIDE-1)//STRIDE
@@ -61,6 +62,12 @@ class V2Packet:
             if (share.shape != (blocks,) or share.dtype != np.float32 or not np.isfinite(share).all()
                     or (share < 0).any() or (share > 1).any()):
                 raise ValueError("Invalid upper-band power ratio")
+        if self.upper_periodic is not None:
+            amount = self.upper_periodic
+            if (self.mode=="material" or amount.shape!=(blocks*4,upper_pitch.DIM)
+                    or amount.dtype!=np.float32 or not np.isfinite(amount).all()
+                    or (amount < 0).any() or (amount > p[:,ac.STRENGTH,None]).any()):
+                raise ValueError("Invalid high-band periodicity")
 
     def save(self, path):
         self.validate()
@@ -71,6 +78,8 @@ class V2Packet:
                 extra.update(floor=self.floor, mixed_version=mixed.VERSION)
             if self.upper_share is not None:
                 extra.update(upper_share=self.upper_share, upper_version=bandwidth.VERSION)
+            if self.upper_periodic is not None:
+                extra.update(upper_periodic=self.upper_periodic, pitch_version=upper_pitch.VERSION)
             np.savez(file, format=PACKET, frames=self.frames, z=self.z, samples=self.samples,
                      checkpoint=self.checkpoint, mode=self.mode, **extra)
 
@@ -84,9 +93,12 @@ class V2Packet:
             if (("upper_share" in state) != ("upper_version" in state)
                     or ("upper_share" in state and state["upper_version"].item() != bandwidth.VERSION)):
                 raise ValueError("Unsupported upper-band analysis version")
+            if (("upper_periodic" in state) != ("pitch_version" in state)
+                    or ("upper_periodic" in state and state["pitch_version"].item()!=upper_pitch.VERSION)):
+                raise ValueError("Unsupported high-band pitch version")
             packet = cls(state["frames"], state["z"], int(state["samples"].item()),
                          state["checkpoint"].item(), state["mode"].item(), state.get("angles"),
-                         state.get("floor"), state.get("upper_share"))
+                         state.get("floor"), state.get("upper_share"), state.get("upper_periodic"))
         packet.validate()
         return packet
 
@@ -94,7 +106,8 @@ class V2Packet:
 class V2Codec:
     packet_type = V2Packet
 
-    def __init__(self, checkpoint: Path, device="cpu", *, mode="auto", state=None, split_high=None):
+    def __init__(self, checkpoint: Path, device="cpu", *, mode="auto", state=None, split_high=None,
+                 retune_upper=False):
         if mode not in ("auto", "mixed", "material"):
             raise ValueError("Use auto, mixed or material analysis")
         self.checkpoint = sha256(checkpoint)
@@ -119,6 +132,11 @@ class V2Codec:
             raise ValueError("Expected a boolean upper-band option")
         if self.split_high:
             self.cache_tag += ":"+bandwidth.VERSION
+        if type(retune_upper) is not bool or (retune_upper and mode=="material"):
+            raise ValueError("High-band retuning requires pitched sources")
+        self.retune_upper = retune_upper
+        if retune_upper:
+            self.cache_tag += ":"+upper_pitch.VERSION
         with torch.random.fork_rng(devices=[]):
             self.model = EditableCodec(ModelConfig(**self.provenance["recipe"]["model"]))
         self.model.load_state_dict(state["model"])
@@ -142,7 +160,8 @@ class V2Codec:
         angles = None
         if self.mode != "material" and self.model.carrier.anchored:
             angles = self.model.carrier.analyze_phase(wave, params)[0].cpu().numpy()
-        packet = V2Packet(p, z[0].cpu().numpy(), len(x), self.checkpoint, self.mode, angles, floor, share)
+        high = upper_pitch.analyze(padded,p) if self.retune_upper else None
+        packet = V2Packet(p,z[0].cpu().numpy(),len(x),self.checkpoint,self.mode,angles,floor,share,high)
         packet.validate()
         return packet
 
@@ -161,6 +180,15 @@ class V2Codec:
         if packet.angles is None:
             return None
         return self.model.carrier.quadrature(torch.tensor(packet.angles, device=self.device)[None])
+
+    def upper(self, packet):
+        if packet.upper_periodic is None:
+            return None
+        return torch.tensor(packet.upper_periodic,device=self.device)[None]
+
+    def render(self, residual, p, target, q, upper, seed=421):
+        spec = upper_pitch.retune(self.model,p,residual,target,upper,seed)
+        return self.model.render(spec,p,target,q)
 
     def residual(self, p, z, seed=421):
         rng = torch.Generator(device=self.device).manual_seed(seed)
@@ -188,7 +216,7 @@ class V2Codec:
         if packet.mode == "material" and np.any(shift_cents):
             raise ValueError("Material mode preserves native resonances and has no pitch carrier")
         target = p[..., ac.PITCH:ac.PITCH+1]+pitch
-        audio = self.model.render(residual, p, target, q)
+        audio = self.render(residual,p,target,q,self.upper(packet),seed)
         if np.any(gain_db):
             audio *= torch.pow(10., expand(gain, audio.shape[1]).squeeze(-1)/20)
         signal = audio[0, :packet.samples].cpu().numpy()

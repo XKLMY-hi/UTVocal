@@ -156,7 +156,7 @@ class LocalCodec:
         return out
 
 
-def open_codec(checkpoint, device="cpu", *, pitch_head=None, mode="auto"):
+def open_codec(checkpoint, device="cpu", *, pitch_head=None, mode="auto", retune_upper=False):
     """Dispatch by the trusted weight format. Never silently mix V1 and V2."""
     from .runtime_v2 import V2Codec
     from .v2 import FORMAT as V2
@@ -165,7 +165,7 @@ def open_codec(checkpoint, device="cpu", *, pitch_head=None, mode="auto"):
     if state.get("format") == V2:
         if pitch_head is not None:
             raise ValueError("V2 contains its own carrier. Omit --pitch-head.")
-        return V2Codec(checkpoint, device, mode=mode, state=state)
-    if state.get("format") or mode != "auto":
+        return V2Codec(checkpoint,device,mode=mode,state=state,retune_upper=retune_upper)
+    if state.get("format") or mode != "auto" or retune_upper:
         raise ValueError("Expected V1 base weights or V2 inference weights")
     return LocalCodec(checkpoint, device, pitch_head=pitch_head, _state=state)
