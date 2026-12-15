@@ -45,6 +45,21 @@ class OptimizationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Recipe(self.cfg,"smoke",4,2,8,1,2,2,1,split_high=1)
 
+    def test_clip_dropout_preserves_paired_randomness(self):
+        z = torch.ones((32,28,8))
+        def draw(rate):
+            g = torch.Generator().manual_seed(715)
+            return Objective.corrupt(z,g,rate),torch.randn((7,),generator=g)
+        base,noise = draw(0)
+        y,other = draw(.25)
+        missing = (y==0).all(dim=(1,2))
+        self.assertTrue(missing.any() and not missing.all())
+        self.assertTrue(torch.equal(y[~missing],base[~missing]))
+        self.assertTrue(torch.equal(noise,other))
+        for value in (1.,-.01,False,float("nan"),None):
+            with self.assertRaises(ValueError):
+                Recipe(self.cfg,"smoke",4,2,8,1,2,2,1,clip_dropout=value)
+
     def test_bfloat16_forward_and_backward(self):
         # CPU checks autocast boundaries and gradients, not GPU speed or kernel support.
         for conditioned in (True,False):

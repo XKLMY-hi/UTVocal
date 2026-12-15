@@ -39,18 +39,25 @@ class Objective(nn.Module):
         floor = 1e-9 + .001*b.mean(1, keepdim=True)
         return F.smooth_l1_loss((a+floor).log()*.5, (b+floor).log()*.5, beta=.25)
 
-    def forward(self, model, wave, p, rng, *, regularize, bf16=False):
+    @staticmethod
+    def corrupt(z, rng, clip_dropout):
+        error = torch.randn(z.shape, generator=rng, device=z.device)
+        keep = torch.rand((*z.shape[:2], 1), generator=rng, device=z.device) > .035
+        if clip_dropout:
+            # Independent of error, isolated holes and decoder noise, so all
+            # three stay identical across matched training runs.
+            other = torch.Generator(device=z.device).manual_seed(rng.initial_seed() ^ 0x569E3DAD)
+            keep = keep & (torch.rand((len(z),1,1),generator=other,device=z.device) >= clip_dropout)
+        return (z+.015*error)*keep
+
+    def forward(self, model, wave, p, rng, *, regularize, bf16=False, clip_dropout=0.):
         # The carrier has no trainable parameters. Its unaligned phase does not
         # belong in the residual's waveform target. Validate the full sum separately.
         source = model.spectrum(wave)
         target = model.synthesize(source*model.support(p))
         with torch.autocast(wave.device.type, enabled=bf16, dtype=torch.bfloat16):
             z = model.encode_spectrum(source, p)
-            latent = z
-            if regularize:
-                error = torch.randn(z.shape, generator=rng, device=z.device)
-                keep = torch.rand((*z.shape[:2], 1), generator=rng, device=z.device) > .035
-                latent = (z+.015*error)*keep
+            latent = self.corrupt(z,rng,clip_dropout) if regularize else z
             free, stochastic = model.predict(latent, p)
         noise = torch.randn(wave.shape, generator=rng, device=wave.device)
         pred = model.synthesize(free+stochastic*model.spectrum(noise))

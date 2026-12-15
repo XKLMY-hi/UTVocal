@@ -35,6 +35,7 @@ class Recipe:
     precision: str = "fp32"
     population: str = "any"
     split_high: bool = False
+    clip_dropout: float = 0.
 
     @classmethod
     def parse(cls, d):
@@ -43,6 +44,8 @@ class Recipe:
     def __post_init__(self):
         if type(self.split_high) is not bool:
             raise ValueError("Expected a boolean upper-band option")
+        if type(self.clip_dropout) not in (float,int) or not 0 <= self.clip_dropout < 1:
+            raise ValueError("Expected clip dropout in [0, 1)")
         if self.purpose not in ("smoke", "pilot", "pretrain") or self.precision not in ("fp32", "bf16"):
             raise ValueError("Unknown recipe type or precision")
         if self.population not in ("any", "base", "with_nitech"):
@@ -146,7 +149,8 @@ def train_step(model, opt, batch, device, criterion, cfg, step):
     for sequence, samples, controls in batch:
         x, p = samples.to(device, non_blocking=True), controls.to(device, non_blocking=True)
         rng = torch.Generator(device=device).manual_seed(cfg.seed+sequence*1237)
-        row = criterion(model, x, p, rng, regularize=True, bf16=cfg.precision == "bf16")
+        row = criterion(model, x, p, rng, regularize=True, bf16=cfg.precision == "bf16",
+                        clip_dropout=cfg.clip_dropout)
         (row["loss"]/cfg.accumulate).backward()
         rows.append({k:v.detach() for k,v in row.items()})
     norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1., error_if_nonfinite=True)
