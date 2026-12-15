@@ -61,7 +61,7 @@ def run(a):
             # duration or a checkpoint using the internal holdout scores.
             state, meta = train_singer.train(train, heldout, a.width, steps=a.steps, interval=a.steps,
                                              batch=64, seed=a.seed, consistency=amount,
-                                             encoder=a.encoder, stretch=a.stretch)
+                                             encoder=a.encoder, stretch=a.stretch, center=a.center)
             model = sp.network(**state["config"])
             model.load_state_dict(state["network"])
             design = cases.Design(heldout, state["support"].numpy(), state["population"].numpy())
@@ -72,7 +72,7 @@ def run(a):
         report[str(amount)] = dict(summary=summary, folds=folds)
         print("consistency", amount, summary["4"]["learned"], flush=True)
     return dict(proof=train_singer.proof(a.data), credit=info["credit"], script=sha256(Path(__file__)),
-                steps=a.steps, width=a.width, seed=a.seed, encoder=a.encoder, stretch=a.stretch,
+                steps=a.steps, width=a.width, seed=a.seed, encoder=a.encoder, stretch=a.stretch, center=a.center,
                 results=report, torch=str(torch.__version__))
 
 
@@ -85,6 +85,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=1939)
     parser.add_argument("--consistency", nargs="+", type=float, default=[0., .25, .75])
     parser.add_argument("--encoder", choices=("dense", "filter"), default="dense")
+    parser.add_argument("--center", choices=cases.CENTERS, default="pooled")
     parser.add_argument("--stretch", type=float, default=0.)
     args = parser.parse_args()
     if (args.out.exists() or args.out.suffix.lower() != ".json" or min(args.steps, args.width) < 1

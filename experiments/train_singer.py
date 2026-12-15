@@ -35,8 +35,8 @@ def selection(summary):
 
 
 def train(train_set, valid_set, width, *, steps, batch, interval, seed, consistency,
-          encoder="dense", stretch=0.):
-    support, population = cases.means(train_set)
+          encoder="dense", stretch=0., center="pooled"):
+    support, population = cases.means(train_set, center)
     train = cases.Design(train_set, support, population)
     valid = cases.Design(valid_set, support, population)
     gains = cases.fit_gains(train)
@@ -111,7 +111,7 @@ def run(a):
             raise ValueError("The test file is not a training input")
         a.out.mkdir(parents=True)
         settings = {k:getattr(a, k) for k in ("width", "steps", "interval", "batch", "seed", "consistency",
-                                             "encoder", "stretch")}
+                                             "encoder", "stretch", "center")}
         state, info = train(training, validation, **settings)
         path = a.out/"singer.pt"
         with path.open("xb") as f:
@@ -148,6 +148,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=1939)
     parser.add_argument("--consistency", type=float, default=.25)
     parser.add_argument("--encoder", choices=("dense", "filter"), default="dense")
+    parser.add_argument("--center", choices=cases.CENTERS, default="pooled")
     parser.add_argument("--stretch", type=float, default=0.)
     parser.add_argument("--threads", type=int, default=1)
     args = parser.parse_args()

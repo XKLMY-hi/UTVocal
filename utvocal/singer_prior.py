@@ -160,16 +160,18 @@ class SingerPrior:
 
     def prepare(self, references):
         """Take only known vowels. A missing vowel requires no pitch or placeholder."""
-        x, known = np.zeros((K, N)), np.zeros(K, bool)
+        x, count = np.zeros((K, N)), np.zeros(K, int)
         seen = set()
-        for r in references:
-            if r.vowel not in tuple(VOWELS) or known[VOWELS.index(r.vowel)] or r.source in seen:
+        for r in sorted(references, key=lambda value: value.source):
+            if r.vowel not in tuple(VOWELS) or r.source in seen or not r.source:
                 raise ValueError("Use each independent vowel observation once")
             v = VOWELS.index(r.vowel)
-            x[v] = (centered(r.envelope)-at_note(self.support, r.midi)[v])/SIGMA
-            known[v] = True
+            x[v] += (centered(r.envelope)-at_note(self.support, r.midi)[v])/SIGMA
+            count[v] += 1
             seen.add(r.source)
-        return Signature(x, known)
+        # Multiple layers vote within vowel. A densely sampled vowel does
+        # not receive more weight than another vowel in the singer mean.
+        return Signature(x/np.maximum(1, count[:, None]), count > 0)
 
     @torch.inference_mode()
     def predict(self, signature, vowel, midi, mode="ordinary", *, neural=True):

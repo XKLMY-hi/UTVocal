@@ -202,3 +202,33 @@ class SingerStudyTests(unittest.TestCase):
         metrics = cases.evaluate(design, prior.gains, prior.model, gallery=self.train)
         score = train.selection(metrics["4"]["macro"]["learned"])
         self.assertAlmostEqual(history["history"][0]["selection"], score, places=5)
+
+    def test_balance_adjusts_training_grid_only(self):
+        a, b = cases.means(self.train, "source")
+        self.assertEqual(a.shape, self.support.shape)
+        self.assertGreater(float(abs(a-self.support).max()), 1.e-4)
+        np.testing.assert_array_equal(b, self.pop)
+        a2, b2 = cases.means(self.train, "both")
+        np.testing.assert_array_equal(a, a2)
+        self.assertGreater(float(abs(b2-self.pop).max()), 1.e-4)
+        with self.assertRaises(ValueError):
+            cases.means(self.dev, "source")
+        with self.assertRaises(ValueError):
+            cases.means(self.train, "undefined")
+        shifted = self.train.values.copy()
+        shifted[self.train.count == 0] = 80.
+        a3, b3 = cases.means(replace(self.train, values=shifted), "both")
+        np.testing.assert_array_equal(a2, a3)
+        np.testing.assert_array_equal(b2, b3)
+
+    def test_multipitch_profile_weights_vowels_equally(self):
+        prior = sp.SingerPrior(self.support, self.pop, self.gain)
+        items = [SimpleNamespace(vowel=sp.VOWELS[k], midi=ds.ANCHORS[z], source=f"{k}-{z}",
+                                 envelope=self.train.support[0, z, k, :sp.N])
+                 for k, z in [(0, 6), (1, 6), (0, 8), (0, 9)]]
+        sig = prior.prepare(items)
+        individual = [prior.prepare([r]).deviation for r in items]
+        np.testing.assert_array_equal(sig.present, [True, True, False, False, False])
+        np.testing.assert_allclose(sig.deviation[0], np.mean(individual, axis=0)[0]*4/3)
+        np.testing.assert_array_equal(sig.deviation[1], individual[1][1])
+        np.testing.assert_array_equal(sig.deviation, prior.prepare(items[::-1]).deviation)

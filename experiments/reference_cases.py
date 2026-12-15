@@ -29,14 +29,46 @@ def smooth(values, count, width=2.):
     return (sums/np.maximum(1., density)[..., None]).sum(0)/denom[..., None]
 
 
-def means(panel):
+def within(values, count, prior):
+    """Fit note and singer offsets separately, then discard the singer table.
+
+    Different singers cover different note ranges. The naive note mean
+    changes both the note and the population. A regularized singer intercept
+    anchors the note trend to within-singer measurements, with weak support
+    from the pooled mean in sparsely recorded registers.
+    """
+    nt, nv, k = prior.shape
+    ns = len(count)
+    diff = np.diff(np.eye(nt), axis=0, n=2)
+    curves = []
+    for v in range(nv):
+        s, z = np.where(count[:, :, v] > 0)
+        a = np.column_stack((np.eye(nt)[z], np.eye(ns)[s]))
+        targets = values[s, z, v, :k]
+        h = a.T@a+np.diag([.2]*nt+[.3]*ns)
+        h[:nt, :nt] += .5*diff.T@diff
+        rhs = a.T@targets
+        rhs[:nt] += .2*prior[:, v]
+        curves.append(np.linalg.solve(h, rhs)[:nt])
+    return np.stack(curves, axis=1).astype(np.float32)
+
+
+CENTERS = ("pooled", "source", "both")
+
+
+def means(panel, center="pooled"):
     if (not set(panel.names).issubset(data.allowed("train")) or len(set(panel.names)) < 3
             or len(set(panel.names)) != len(panel.names) or data.ANCHORS != sp.NOTES
-            or data.MODES != sp.MODES or data.VOWELS != sp.VOWELS):
+            or data.MODES != sp.MODES or data.VOWELS != sp.VOWELS or center not in CENTERS):
         raise ValueError("Fit a population on distinct training performers only")
     cal = smooth(panel.support[..., :sp.N], panel.count[:, 0, 0])
     pop = np.stack([smooth(panel.query[:, k, ..., :sp.N], panel.count[:, 1, k])
                     for k in range(len(sp.MODES))])
+    if center != "pooled":
+        cal = within(panel.support, panel.count[:, 0, 0], cal.astype(np.float32))
+    if center == "both":
+        pop = np.stack([within(panel.query[:, k], panel.count[:, 1, k], p.astype(np.float32))
+                        for k, p in enumerate(pop)])
     return cal.astype(np.float32), pop.astype(np.float32)
 
 
@@ -203,9 +235,13 @@ def masks(count):
         yield m
 
 
-def predict(d, gains, model, cases, mask):
+def predict(d, gains, model, cases, mask, *, observations=None):
     s, m, t, v, z, _ = cases.T
-    observed, fixed, mean = select(gains, d.x[s, z], mask, v)
+    if observations is None:
+        observations = d.x[s, z]
+    if observations.shape != (len(cases), sp.K, sp.N):
+        raise ValueError("Expected one set of deviations per case")
+    observed, fixed, mean = select(gains, np.asarray(observations, np.float32), mask, v)
     base = d.population[m, t, v]
     result = dict(population=base, additive=base+.6*sp.SIGMA*mean, scalar=base+sp.SIGMA*fixed)
     if model is not None:
