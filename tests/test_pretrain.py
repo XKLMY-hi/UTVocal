@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 import torch
 
-from utvocal.pretrain import corpus, features, nitech, runner
+from utvocal.pretrain import corpus, features, nitech, review, runner
 from utvocal.pretrain.sampling import Sampler
 from utvocal.v2 import ModelConfig
 
@@ -129,6 +129,30 @@ class CorpusTests(unittest.TestCase):
                      for folder in ("entire", "continued")]
         self.assertEqual(histories[0], histories[1])
         self.assertEqual([r["step"] for r in histories[0]], [0, 2, 4])
+        check = review.review(self.root/"start", price=2.5)
+        plan = check["projection"]
+        self.assertTrue(check["local_code_matches"])
+        self.assertFalse(check["complete"])
+        self.assertEqual(plan["steps_left"],2)
+        self.assertAlmostEqual(plan["estimated_remaining_compute_charge"],plan["estimated_remaining_hours"]*2.5)
+        self.assertTrue(review.review(self.root/"continued")["complete"])
+        with self.assertRaisesRegex(ValueError, "hourly"):
+            review.review(self.root/"continued",price=float("nan"))
+        with self.assertRaisesRegex(ValueError, "Audit"):
+            review.review(self.root/"continued",audit=dict(blocks=9))
+        log = self.root/"continued/train.jsonl"
+        log.write_text("",encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "log"):
+            review.review(self.root/"continued")
+        histories[0][1]["score"] += 1.
+        with self.assertRaisesRegex(ValueError,"score"):
+            review.check_history(histories[0],cfg,4)
+        wrong = self.root/"entire/last.pt"
+        state = torch.load(wrong,weights_only=True)
+        state["model"]["spectrum_head.bias"][0] += 1.
+        torch.save(state,wrong)
+        with self.assertRaisesRegex(ValueError, "Weights"):
+            review.review(self.root/"entire")
         cfg = dataclasses.replace(cfg, lr=cfg.lr*.5)
         with self.assertRaisesRegex(ValueError, "identical"):
             run("mismatch", resume=ckpt)
