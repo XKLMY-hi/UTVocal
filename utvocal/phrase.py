@@ -72,7 +72,7 @@ def time_map(unit, source_samples):
 
 class PhraseRenderer:
     """In-memory snapshot of one bank. Re-open after changes to oto or WAV data."""
-    def __init__(self, bank: Path, codec: LocalCodec | V2Codec, cache=None, *, encoding=None):
+    def __init__(self,bank:Path,codec:LocalCodec | V2Codec,cache=None,*,encoding=None,sample_index=None):
         if isinstance(codec, LocalCodec) and codec.head is None:
             raise ValueError("Score rendering requires a trained pitch head")
         self.bank = bank.resolve()
@@ -80,7 +80,13 @@ class PhraseRenderer:
         self.cache = cache.resolve() if cache is not None else None
         if self.cache and self.cache.is_relative_to(self.bank):
             raise ValueError("Keep feature cache outside the voicebank")
-        self.report = scan(self.bank, encoding)
+        if sample_index is None:
+            self.report = scan(self.bank,encoding)
+        else:
+            from .loose import read
+            self.report = read(self.bank,sample_index)
+            if self.report["material"]!=(getattr(codec,"mode",None)=="material"):
+                raise ValueError("Sample index and renderer have different material modes")
         self.sources = {}
         self.files = {}
         self.cache_hits = 0
@@ -88,6 +94,11 @@ class PhraseRenderer:
     def _packet(self, path, start, end):
         if path not in self.files:
             self.files[path] = sha256(path)
+            if "sample_hashes" in self.report:
+                name = path.relative_to(self.bank).as_posix()
+                if self.files[path]!=self.report["sample_hashes"][name]:
+                    del self.files[path]
+                    raise ValueError("Sample changed after indexing: "+name)
         if self.cache:
             key = f"{self.codec.cache_tag}:{self.codec.checkpoint}:{self.files[path]}:{start}:{end}"
             dest = self.cache / (hashlib.sha256(key.encode()).hexdigest()+".npz")

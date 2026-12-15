@@ -58,6 +58,7 @@ def main():
     parser.add_argument("--mode", choices=("auto","mixed"), default="auto")
     parser.add_argument("--retune-upper",action="store_true")
     parser.add_argument("--expressions",type=Path)
+    parser.add_argument("--sample-index",type=Path)
     parser.add_argument("--metrics-only", action="store_true", help="Write only the JSON report")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
@@ -71,7 +72,7 @@ def main():
     score = read_ust(args.score)
     codec = open_codec(args.checkpoint,args.device,pitch_head=args.pitch_head,mode=args.mode,
                        retune_upper=args.retune_upper)
-    renderer = PhraseRenderer(args.bank, codec, args.cache)
+    renderer = PhraseRenderer(args.bank,codec,args.cache,sample_index=args.sample_index)
     tuner = Tuner.load(args.tuner) if args.tuner else None
     phrase = renderer.prepare(score, tuner=tuner)
     expression = Expression.load(args.expressions,score,phrase.lead) if args.expressions else None
@@ -82,6 +83,7 @@ def main():
                   cached=renderer.cache_hits, score=sha256(args.score), base=codec.checkpoint,
                   tuner=sha256(args.tuner) if args.tuner else None, mode=args.mode,retune_upper=args.retune_upper,
                   expressions=sha256(args.expressions) if args.expressions else None,
+                  sample_index=sha256(args.sample_index) if args.sample_index else None,
                   head=sha256(args.pitch_head) if args.pitch_head else None,
                   source_hashes={str(p.relative_to(renderer.bank)):v
                                                              for p,v in renderer.files.items()})

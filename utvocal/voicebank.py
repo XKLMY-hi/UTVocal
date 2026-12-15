@@ -62,7 +62,8 @@ def _oto(line):
     return file.replace("\\", "/"), alias, params
 
 
-def scan(root: Path, encoding=None):
+def scan(root: Path, encoding=None, *, audio_only=False):
+    """Inventory known WAVs. The loose-sample path must not read UTAU labels."""
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise ValueError("Expected a voicebank directory")
@@ -95,7 +96,7 @@ def scan(root: Path, encoding=None):
     resolved = {}
     for path in sorted(root.rglob("*")):
         key = path.relative_to(root).as_posix()
-        text_file = path.name.lower() == "oto.ini" or key.lower() == "prefix.map"
+        text_file = not audio_only and (path.name.lower() == "oto.ini" or key.lower() == "prefix.map")
         if not text_file and path.suffix.lower() != ".wav":
             continue
         if not path.is_file():

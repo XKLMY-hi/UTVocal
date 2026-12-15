@@ -64,6 +64,7 @@
 下列素材不进入 V2 权重训练、代码包或服务器数据目录。评测只生成数值报告。
 
 - [つくよみちゃんUTAU音源（CV.夢前黎）](https://tyc.rei-yumesaki.net/material/utau/)按[官方条款](https://tyc.rei-yumesaki.net/material/utau/terms/)做 VCV、八组音阶和表情的导入与变调对照。沿用[数值基线](numeric-validation.md)。
+- **Vocal: Chiaki（千亞紀 CHiAKi）**，[作者介绍](https://chiaki.ch/character/chiaki)、[官方 UTAU CV 和 VCV v1.2 下载页](https://huggingface.co/chiakic/chiaki-utau/tree/b3b47d629b9e8b034d987823a5e16a67021393cb)。按随包 `terms.txt` 2026-12-10 UTAU 增补，仅在本机核对[单音、连续音、隐藏设置后从 WAV 重建的时序](loose.md)。两个 ZIP 的 SHA-256 分别为 `863a5f2e4d03d7ba8139f5bbc219a39cc37e5a0bebb72378a56afae4121e7e30`、`077cad548737f6348b8b61d6e8680313026a360bb101807a7b3e5aa7e90cf73c`。不嵌入软件，不转发原库、合成波形或索引，不从中训练模型。
 - **UTAU アンネ・マティコート**，project UTAO!，随包署名橘王子（電花類。）。参见[音源说明](https://utao.jimdofree.com/無生物音源/アンネ-マティコート/)、[原发布包](https://bowlroll.net/file/151635)和[作者现行条款](https://utao.jimdofree.com/read-me-利用規約/無生物音源-利用規約/)。仅限本次个人本地研究。法人或公司使用需另行咨询。四类音效的 520 个别名对应 86 个独立文件区间，按区间等权，排除示范音频、插图和其他文件。未以这些素材训练任何模型。
 - [wik_wav 的原始歌声语料](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。只在外部评测读取原发布方标作 train 的日语自然录音，重采样、按标注截取元音中段并计算指标。保留发布方的 validation 不动，未读取另行发布的合成扩展。三种喉位属于同一演唱者，日语近似音素录音表不能代表自然歌词，数据许可不包含角色授权。
 - Sython 的 [OJaMa-Song](https://sython.org/Corpus/OJaMa-Song/)仅作个人研究对照。旧版模型和[包络容量读出实验](../experiments/envelope_capacity.py)用过其中的训练片段，V2 从零训练。对照使用保留曲目的四个 5 秒片段，不分发录音或其衍生资产。

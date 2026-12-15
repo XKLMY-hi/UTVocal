@@ -75,7 +75,14 @@ def score_command(args, parser):
         from .tuning import Tuner
         tuner = Tuner.load(args.tuner)
     if args.action == "plan":
-        units = layout(score, scan(args.bank, args.encoding))
+        if args.sample_index:
+            from .loose import read
+            report = read(args.bank,args.sample_index)
+            if tuner and report["material"]:
+                raise ValueError("Unpitched materials cannot use a pitch predictor")
+        else:
+            report = scan(args.bank,args.encoding)
+        units = layout(score,report)
         lead = max(0, -units[0].start)
         pitch = (pitch_plan(units, score.samples, lead, flat=args.flat) if tuner is None
                  else tuner.predict(units, score.samples, lead))
@@ -94,7 +101,7 @@ def score_command(args, parser):
                        retune_upper=args.retune_upper)
     if args.mode == "material" and (args.pitch or tuner):
         parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
-    renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
+    renderer = PhraseRenderer(args.bank,codec,args.cache,encoding=args.encoding,sample_index=args.sample_index)
     phrase = renderer.prepare(score, flat=args.flat, tuner=tuner)
     pitch = curve(args.pitch, None, parser)
     expression = None
@@ -118,6 +125,11 @@ def main(argv=None):
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
     scan.add_argument("--encoding", help="Fallback for unmarked text, e.g. cp932 or gb18030")
+    loose = sub.add_parser("loose",help="Estimate one alias and timing per WAV, ignoring bank settings")
+    loose.add_argument("source",type=Path)
+    loose.add_argument("destination",type=Path)
+    loose.add_argument("--japanese",action="store_true",help="Map familiar CV filenames to hiragana")
+    loose.add_argument("--material",action="store_true",help="Preserve the attack without estimating F0")
     expr = sub.add_parser("expressions",help="Export a blank score-linked expression template")
     expr.add_argument("score",type=Path)
     expr.add_argument("destination",type=Path)
@@ -128,6 +140,7 @@ def main(argv=None):
         cmd.add_argument("score", type=Path)
         cmd.add_argument("destination", type=Path)
         cmd.add_argument("--encoding", help="Voicebank text encoding")
+        cmd.add_argument("--sample-index",type=Path,help="Use an editable loose WAV index instead of oto.ini")
         cmd.add_argument("--ust-encoding", help="UST text encoding")
         tuning = cmd.add_mutually_exclusive_group()
         tuning.add_argument("--flat", action="store_true", help="Disable rule-based transitions and vibrato")
@@ -175,6 +188,16 @@ def main(argv=None):
             return score_command(args, parser)
         except (ValueError, OSError) as error:
             parser.error(str(error))
+    if args.action=="loose":
+        from .loose import save
+        try:
+            index = save(args.source,dst,japanese=args.japanese,material=args.material)
+        except (ValueError,OSError) as error:
+            parser.error(str(error))
+        review = sum(bool(row["flags"]) for row in index["clips"])
+        print(f"{len(index['clips'])} clips, {review} flagged for review, "
+              f"{len(index['diagnostics'])} diagnostics -> {dst}")
+        return
     if args.action == "scan":
         from .voicebank import scan as inventory
         if dst.suffix.lower() != ".json" or dst.resolve().is_relative_to(args.source.resolve()):
