@@ -1,0 +1,47 @@
+# Local Python environments, caches and build output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+/build/
+/dist/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+.idea/
+.vs/
+*.user
+Thumbs.db
+.DS_Store
+
+# Private voicebanks, corpora and generated recordings
+/data/
+/voicebanks/
+/datasets/raw/
+/datasets/processed/
+*.utvoice
+*.wav
+*.flac
+*.mp3
+*.ogg
+
+# Training artifacts and exported models
+/checkpoints/
+/outputs/
+/runs/
+/logs/
+/wandb/
+*.log
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.onnx.data
