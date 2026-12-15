@@ -4,20 +4,20 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import sys
 import zipfile
 
 import numpy as np
 import soundfile as sf
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from utvocal.provenance import sha256
 
 SR = 48000
 RESEARCH = "https://sython.org/Corpus/OJaMa-Song/"
 EXPECTED = "311a4dac59e034eafc4b0be2b81ebec8a50268735ee6018db3ca3f4366661a51"
-
-
-def sha256(file):
-    with file.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def synthetic():

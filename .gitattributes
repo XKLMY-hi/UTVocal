@@ -3,6 +3,8 @@
 .gitignore text eol=lf
 *.py text eol=lf
 *.md text eol=lf
+*.txt text eol=lf
+*.toml text eol=lf
 *.wav binary
 *.flac binary
 *.utvoice binary
