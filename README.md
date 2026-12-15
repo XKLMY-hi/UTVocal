@@ -4,9 +4,9 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 ## 当前进度
 
-已用日语 UTAU 连续音声库和[原创 UST 乐句](examples/sora.ust)合成五秒歌声。命令行支持先导出音高建议，再加载手改曲线渲染 48 kHz WAV。当前原型按别名选取已有发音，通过声学特征时长映射与神经谐波解码生成新旋律。自动滑音和颤音采用规则，尚未实现独立音色编码、缺音补全或 UTvTU 接入。
+V2 已用日语 UTAU 单音、连续音和[零散 WAV](docs/loose.md)验证[五秒 UST 乐句](examples/sora.ust)。当前路径从已有发音提取声学控制、相位和神经残差代码。合成时按乐谱修改时长、音高和[五条表情曲线](docs/v2-expression.md)，生成 48 kHz 单声道波形。音高可以先用[独立预测器](docs/tuning-pilot.md)算好，导出后手工修改。无固定音高的音效另有材质模式。
 
-从[乐谱合成和复现说明](docs/phrase.md)开始。前期实验见[音高与增益编辑](docs/pitch-control.md)、[声库工具和基础模型](docs/foundation.md)及[本地环境与首轮实验](docs/phase0.md)。
+已在本机用 UTvTU 的 Worldline 做[数值对照](docs/worldline.md)。独立身份表示、未录制音素及唱法生成、编辑器内加载仍在研究。现有结果不能证明人耳判断的音质或演唱表现超越原版。早期 V1 说明见[乐谱合成](docs/phrase.md)、[音高与增益编辑](docs/pitch-control.md)、[声库工具和基础模型](docs/foundation.md)及[本地环境与首轮实验](docs/phase0.md)。
 
 首轮验证以日语 CV、VCV、零散采样和已有发音设计的无生物音源为主。GPU 档的目标是预处理和音高预测完成后，两秒内生成完整的五秒乐句。CPU 档保留本地离线合成能力。
 
@@ -14,7 +14,7 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 当前研发以[数值验证与回归对照](docs/numeric-validation.md)为主。固定模型和素材，按发音、音阶、移调和时长分组。该流程只输出 JSON 指标，无需试听。
 
-[元音可分性与音高解耦实验](docs/decoupling.md)记录了编码读出、解码输入交换、跨音高频谱测量和留出假名验证。实验分支尚未接入默认合成路径。
+[V2 首轮试验](docs/v2-pilot.md)记录了从 V1 到可编辑周期激励与神经残差的变化。判断音高与音色的关系时，同时检查[编码中能否读出音高](docs/v2-conditioning.md)、[固定目标音高时更换来源的影响](docs/v2-transfer.md)和[升八度的元音误差](docs/v2-high-vowels.md)。
 
 在安装了 NumPy、SciPy、SoundFile 和 PyTorch 的 Python 环境中，从仓库根目录执行以下命令。这些测试使用合成数据，无需下载声库或权重。
 
@@ -34,8 +34,21 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 
 ~~~powershell
 python -m utvocal scan "voicebanks/MyBank" outputs/bank.json
+python -m utvocal loose "voicebanks/MyClips" outputs/clips.json --japanese
 python -m utvocal --help
 ~~~
+
+已有 V2 权重和音高预测器时，以下命令只生成曲线及数值报告。替换声库和权重路径。示例乐谱需要对应的日语发音。没有预测器时去掉两条命令中的 `--tuner` 及其值，回到规则曲线。CPU 运行可用 `--device cpu`。
+
+~~~powershell
+$bank = "voicebanks/MyBank"
+$codec = "outputs/v2/pilot22_200x64/best.pt"
+$tuner = "outputs/pitch/nit2/tuner.json"
+python -m utvocal plan $bank examples/sora.ust outputs/preview.json --tuner $tuner
+python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --expected-pitch outputs/preview.json --tuner $tuner --expressions examples/sora.expression.json --retune-upper --device cuda --out outputs/preview-check
+~~~
+
+预处理耗时和预热后的整句合成耗时分开报告。以 `--pitch` 显式传入手绘曲线时，渲染不会再次叠加自动调教。命令行导出 WAV 及整体峰值保护见[表情曲线用法](docs/v2-expression.md)。
 
 ## 设计文档
 
@@ -45,6 +58,9 @@ python -m utvocal --help
 | 声库与角色身份 | [音色表示](docs/timbre-architecture.md) · [编码器训练与解耦](docs/timbre-training.md) |
 | 歌声生成 | [混合声学表示](docs/acoustic-representation.md) · [神经音频编解码器](docs/neural-codec.md) |
 | 编辑器与数据 | [UTvTU 接入及素材候选](docs/utvtu-integration.md) |
+| 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) |
+| 移调与带宽 | [音高检测](docs/periodicity.md) · [带宽校正](docs/v2-bandwidth.md) · [高次谐波](docs/v2-upper-pitch.md) · [混合噪声](docs/v2-noise.md) |
+| 身份和元音验证 | [V1 误差定位](docs/decoupling.md) · [包络插值](docs/v2-envelope.md) · [跨音区与缺元音](docs/v2-transfer.md) · [真实高音](docs/v2-high-vowels.md) |
 
 ## 数据与许可
 
