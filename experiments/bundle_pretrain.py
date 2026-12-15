@@ -43,6 +43,7 @@ BASE = (
     "experiments/pretrain.py",
     "experiments/review_pretrain.py",
     "tests/test_pretrain.py",
+    "tests/test_optimization.py",
     "tests/test_resampling.py",
 )
 EXTRA = ("docs/pretrain.md", "recipes/pretrain.json")

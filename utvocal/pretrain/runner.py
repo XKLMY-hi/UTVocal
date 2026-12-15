@@ -10,7 +10,7 @@ import time
 import numpy as np
 import torch
 
-from .. import analysis_v2, dsp, harmonics, resampling, v2
+from .. import analysis_v2, bandwidth, dsp, harmonics, provenance, resampling, v2
 from ..provenance import sha256
 from . import corpus, features, nitech, objective, sampling
 
@@ -34,12 +34,15 @@ class Recipe:
     accumulate: int = 1
     precision: str = "fp32"
     population: str = "any"
+    split_high: bool = False
 
     @classmethod
     def parse(cls, d):
         return cls(**dict(d, model=v2.ModelConfig(**d["model"])))
 
     def __post_init__(self):
+        if type(self.split_high) is not bool:
+            raise ValueError("Expected a boolean upper-band option")
         if self.purpose not in ("smoke", "pilot", "pretrain") or self.precision not in ("fp32", "bf16"):
             raise ValueError("Unknown recipe type or precision")
         if self.population not in ("any", "base", "with_nitech"):
@@ -73,7 +76,8 @@ class Recipe:
 
 def fingerprint():
     return {module.__name__: sha256(Path(module.__file__)) for module in
-            (analysis_v2, dsp, harmonics, resampling, v2, corpus, features, nitech, objective, sampling)} | {
+            (analysis_v2, bandwidth, dsp, harmonics, provenance, resampling, v2,
+             corpus, features, nitech, objective, sampling)} | {
                 "runner": sha256(Path(__file__))}
 
 
@@ -107,7 +111,7 @@ def evaluate(model, panel, criterion, device, cfg):
             for j in range(0, len(local), cfg.batch):
                 batch = local[j:j+cfg.batch]
                 x, p = panel.tensors(batch, device)
-                info = criterion.validation(model, x, p, seed=cfg.seed+10007*i+j)
+                info = criterion.validation(model, x, p, seed=cfg.seed+10007*i+j, split_high=cfg.split_high)
                 results.append((len(batch), info))
             by_family[name] = {key:float(sum(n*r[key] for n, r in results)/len(local))
                                for key in results[0][1]}

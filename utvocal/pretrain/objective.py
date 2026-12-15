@@ -3,6 +3,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 
+from .. import bandwidth
 from ..analysis_v2 import LIMITS, PITCH
 from ..dsp import BINS
 from ..v2 import silence_gate
@@ -64,7 +65,7 @@ class Objective(nn.Module):
         return dict(loss=loss, convergence=sc, log=log, bands=band, waveform=time, z2=z2)
 
     @torch.no_grad()
-    def validation(self, model, wave, p, seed):
+    def validation(self, model, wave, p, seed, *, split_high=False):
         rng = torch.Generator(device=wave.device).manual_seed(seed)
         source = model.spectrum(wave)
         z = model.encode_spectrum(source, p)
@@ -75,8 +76,12 @@ class Objective(nn.Module):
         gate = F.interpolate(silence_gate(p).transpose(1, 2), size=wave.shape[1],
                              mode="linear", align_corners=False).squeeze(1)
         results = {}
+        share = bandwidth.analyze(source) if split_high else None
         for name, latent in (("full", z), ("muted", torch.zeros_like(z))):
-            residual = model.synthesize(model.residual(latent, p, noise))
+            spec = model.residual(latent, p, noise)
+            if share is not None:
+                spec = bandwidth.restore(model, spec, p, share)
+            residual = model.synthesize(spec)
             y = (residual+tone)*gate
             sc, log = self.spectral(y, wave)
             energy = self.energy(model, y, wave)

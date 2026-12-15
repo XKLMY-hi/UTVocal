@@ -86,7 +86,7 @@ def benchmark(cfg, device, steps, warmup):
         for i in range(4):
             runner.synchronize(device)
             t0 = time.perf_counter()
-            item = criterion.validation(model, x.to(device), p.to(device), 427+i)
+            item = criterion.validation(model, x.to(device), p.to(device), 427+i, split_high=cfg.split_high)
             runner.synchronize(device)
             if i:
                 validation.append(time.perf_counter()-t0)

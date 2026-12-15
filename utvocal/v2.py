@@ -23,9 +23,14 @@ class ModelConfig:
     encoder_depth: int = 2
     tokens_per_block: int = 1
     synthesis: str = "plain"
+    condition_encoder: bool = True
 
     def __post_init__(self):
         for name, value in asdict(self).items():
+            if name == "condition_encoder":
+                if type(value) is not bool:
+                    raise ValueError("Expected a boolean encoder conditioning option")
+                continue
             if name == "synthesis":
                 if value not in ("plain", "anchored"):
                     raise ValueError("Unknown synthesis profile")
@@ -167,7 +172,12 @@ class EditableCodec(SpectralTransform):
         # Full-record band scales can be tiny at truncated crop boundaries.
         # A single bin in a complete window is bounded by sqrt(bins per band).
         spectrum_features = torch.cat((norm.real, norm.imag), -1).clamp(-12, 12)
-        h = self.analysis(torch.cat((spectrum_features, p[..., :PITCH]), -1))
+        extra = p[..., :PITCH]
+        if not self.config.condition_encoder:
+            # Identical weights and initialization for a paired experiment.
+            # Keep the support mask and per-band normalization in both arms.
+            extra = torch.zeros_like(extra)
+        h = self.analysis(torch.cat((spectrum_features, extra), -1))
         blocks = h.size(1)//4
         codes = self.pack(h.reshape(h.size(0), blocks*self.config.tokens_per_block, -1))
         return codes.reshape(h.size(0), blocks, self.config.latent).float()
