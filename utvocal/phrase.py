@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from .dsp import HOP, SR, expand
+from .expression import Expression
 from .harmonics import confidence, features, phase_offsets
 from .inference import LocalCodec, load_audio
 from .runtime_v2 import V2Codec
@@ -140,7 +141,7 @@ class PhraseRenderer:
                  else tuner.predict(units, score.samples, lead))
         return Phrase(units, sources, lead, score.samples+lead, pitch)
 
-    def _render_unit(self, unit, source, pitch, start):
+    def _render_unit(self,unit,source,pitch,start,expression=None):
         device = self.codec.device
         duration = unit.end-unit.start
         mapping = time_map(unit, source.samples)
@@ -162,7 +163,8 @@ class PhraseRenderer:
         if isinstance(source, V2Source):
             q = None if source.quadrature is None else warp(source.quadrature)
             upper = None if source.upper is None else warp(source.upper)
-            audio = self.codec.render(residual,warp(source.controls),cents,q,upper)
+            gesture = None if expression is None else expression.for_unit(unit,frames,device)
+            audio = self.codec.render(residual,warp(source.controls),cents,q,upper,gesture=gesture)
         else:
             level = warp(source.level)
             voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),
@@ -177,17 +179,23 @@ class PhraseRenderer:
         return signal
 
     @torch.inference_mode()
-    def render(self, phrase, pitch=None):
+    def render(self, phrase, pitch=None, *, expression=None):
         """Render with the preview or an absolute replacement curve. Never add it twice."""
         pitch = np.asarray(phrase.pitch if pitch is None else pitch, dtype=np.float32)
         if pitch.shape != phrase.pitch.shape or not np.isfinite(pitch).all():
             raise ValueError(f"Expected {len(phrase.pitch)} finite pitch values")
         if pitch.min() < -6900 or pitch.max() > 5800:
             raise ValueError("Target pitch outside MIDI range")
+        if expression is not None:
+            if not isinstance(expression,Expression) or not isinstance(self.codec,V2Codec):
+                raise ValueError("Expression curves require V2 and an aligned Expression")
+            expression.validate(phrase,self.codec.mode)
+            if not expression.values.any():
+                expression = None
         out = torch.zeros(phrase.samples, device=self.codec.device)
         for unit, source in zip(phrase.units, phrase.sources, strict=True):
             start = unit.start+phrase.lead
-            out[start:unit.end+phrase.lead] += self._render_unit(unit, source, pitch, start)
+            out[start:unit.end+phrase.lead] += self._render_unit(unit,source,pitch,start,expression)
         signal = out.cpu().numpy()
         if not np.isfinite(signal).all():
             raise ValueError("Nonfinite phrase output")

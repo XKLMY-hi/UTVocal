@@ -96,10 +96,11 @@ class Carrier(nn.Module):
         # Interpolate unit vectors on the circle. Angle interpolation wraps at pi.
         return expand(torch.cat([angles.cos(), angles.sin()], dim=-1), 4*angles.shape[1])
 
-    def forward(self, p, target, quadrature=None):
+    def forward(self, p, target, quadrature=None, *, gesture=None):
         hz = 440*torch.exp2(target/1200)
         freq = hz*self.orders
-        weights = self.profile(p, hz).clamp(-12, 1).exp()*lowpass(freq)
+        profile = self.profile(p,hz) if gesture is None else gesture.profile(self,p,hz)
+        weights = profile.clamp(-12, 1).exp()*lowpass(freq)
         # Only the energy below the crossover belongs to the harmonic branch.
         power = torch.exp(10*p[..., BANDS])
         total = power[..., :5].sum(-1, keepdim=True)+.5*power[..., 5:6]
@@ -112,6 +113,8 @@ class Carrier(nn.Module):
             observed = (w2*high).sum(-1, keepdim=True)/w2.sum(-1, keepdim=True).clamp_min(1e-9)
             correction = ((expected+1e-7)/(observed+1e-7)).sqrt().clamp(.25, 4.)
             weights = weights*(1+high*(correction-1))
+        if gesture is not None:
+            weights = gesture.weights(weights,hz,self.orders)
         level = total.sqrt()
         gate = strength(p)
         amp = F.normalize(weights, dim=-1)*level*math.sqrt(2)*gate
@@ -211,8 +214,8 @@ class EditableCodec(SpectralTransform):
             residual = residual*gain.index_select(-1, self.index)
         return residual
 
-    def render(self, residual, p, target, quadrature=None):
-        voiced = self.carrier(p, target, quadrature)
+    def render(self, residual, p, target, quadrature=None, *, gesture=None):
+        voiced = self.carrier(p,target,quadrature,gesture=gesture)
         audio = voiced+self.synthesize(residual)
         return audio*expand(silence_gate(p), audio.shape[-1]).squeeze(-1)
 

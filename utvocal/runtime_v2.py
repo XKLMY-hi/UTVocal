@@ -186,9 +186,12 @@ class V2Codec:
             return None
         return torch.tensor(packet.upper_periodic,device=self.device)[None]
 
-    def render(self, residual, p, target, q, upper, seed=421):
+    def render(self,residual,p,target,q,upper,seed=421,*,gesture=None):
         spec = upper_pitch.retune(self.model,p,residual,target,upper,seed)
-        return self.model.render(spec,p,target,q)
+        if gesture is None:
+            return self.model.render(spec,p,target,q)
+        spec = gesture.breath(self.model,spec,p,upper,seed)
+        return gesture.finish(self.model.render(spec,p,target,q,gesture=gesture))
 
     def residual(self, p, z, seed=421):
         rng = torch.Generator(device=self.device).manual_seed(seed)

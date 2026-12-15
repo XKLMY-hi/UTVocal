@@ -21,9 +21,16 @@ def score_command(args, parser):
 
     dst = args.destination
     expected = ".wav" if args.action == "render" else ".json"
-    if dst.suffix.lower() != expected or dst.resolve().is_relative_to(args.bank.resolve()):
+    if dst.suffix.lower()!=expected or (args.action!='expressions' and dst.resolve().is_relative_to(args.bank.resolve())):
         parser.error(f"Write a {expected} file outside the voicebank")
     score = read_ust(args.score, args.ust_encoding)
+    if args.action=="expressions":
+        from .expression import template
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        with dst.open("x",encoding="utf8") as stream:
+            json.dump(template(score),stream,indent=2,allow_nan=False)
+        print("Saved empty expression curves, times in milliseconds relative to score zero")
+        return
     tuner = None
     if args.tuner:
         from .tuning import Tuner
@@ -52,10 +59,14 @@ def score_command(args, parser):
     renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
     phrase = renderer.prepare(score, flat=args.flat, tuner=tuner)
     pitch = curve(args.pitch, None, parser)
+    expression = None
+    if args.expressions:
+        from .expression import Expression
+        expression = Expression.load(args.expressions,score,phrase.lead)
     if args.device == "cuda":
         torch.cuda.synchronize()
     start = time.perf_counter()
-    audio = renderer.render(phrase, pitch)
+    audio = renderer.render(phrase,pitch,expression=expression)
     elapsed = 1000*(time.perf_counter()-start)
     dst.parent.mkdir(parents=True, exist_ok=True)
     with dst.open("xb") as f:
@@ -71,6 +82,10 @@ def main(argv=None):
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
     scan.add_argument("--encoding", help="Fallback for unmarked text, e.g. cp932 or gb18030")
+    expr = sub.add_parser("expressions",help="Export a blank score-linked expression template")
+    expr.add_argument("score",type=Path)
+    expr.add_argument("destination",type=Path)
+    expr.add_argument("--ust-encoding")
     for action in ("plan", "render"):
         cmd = sub.add_parser(action, help="Prepare pitch JSON or sing a single-track UST phrase")
         cmd.add_argument("bank", type=Path)
@@ -84,6 +99,7 @@ def main(argv=None):
         if action == "render":
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
+            cmd.add_argument("--expressions",type=Path,help="Five optional expression curves for this score")
             cmd.add_argument("--retune-upper",action="store_true",help="V2 pitched voices, also move high harmonics")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
@@ -116,7 +132,7 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
-    if args.action in ("plan", "render"):
+    if args.action in ("plan","render","expressions"):
         try:
             return score_command(args, parser)
         except (ValueError, OSError) as error:

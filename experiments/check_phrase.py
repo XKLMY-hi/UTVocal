@@ -15,6 +15,7 @@ import torch
 
 from experiments.check_pitch import track
 from utvocal.dsp import HOP, SR
+from utvocal.expression import Expression
 from utvocal.inference import open_codec
 from utvocal.phrase import PhraseRenderer
 from utvocal.provenance import sha256
@@ -56,6 +57,7 @@ def main():
     parser.add_argument("--expected-pitch", type=Path, help="Verify the JSON exported by 'utvocal plan'")
     parser.add_argument("--mode", choices=("auto","mixed"), default="auto")
     parser.add_argument("--retune-upper",action="store_true")
+    parser.add_argument("--expressions",type=Path)
     parser.add_argument("--metrics-only", action="store_true", help="Write only the JSON report")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
@@ -72,12 +74,14 @@ def main():
     renderer = PhraseRenderer(args.bank, codec, args.cache)
     tuner = Tuner.load(args.tuner) if args.tuner else None
     phrase = renderer.prepare(score, tuner=tuner)
+    expression = Expression.load(args.expressions,score,phrase.lead) if args.expressions else None
     if args.device == "cuda":
         torch.cuda.synchronize()
     report = dict(device=args.device, torch=str(torch.__version__), samples=phrase.samples,
                   leading_samples=phrase.lead, setup_s=time.perf_counter()-start,
                   cached=renderer.cache_hits, score=sha256(args.score), base=codec.checkpoint,
                   tuner=sha256(args.tuner) if args.tuner else None, mode=args.mode,retune_upper=args.retune_upper,
+                  expressions=sha256(args.expressions) if args.expressions else None,
                   head=sha256(args.pitch_head) if args.pitch_head else None,
                   source_hashes={str(p.relative_to(renderer.bank)):v
                                                              for p,v in renderer.files.items()})
@@ -101,11 +105,11 @@ def main():
     times = []
     for i in range(5+args.runs):
         start = time.perf_counter()
-        audio = renderer.render(phrase)
+        audio = renderer.render(phrase,expression=expression)
         elapsed = (time.perf_counter()-start)*1000
         if i >= 5:
             times.append(elapsed)
-    if not np.array_equal(audio, renderer.render(phrase, phrase.pitch.copy())):
+    if not np.array_equal(audio,renderer.render(phrase,phrase.pitch.copy(),expression=expression)):
         raise RuntimeError("Reapplying the same absolute pitch changed the result")
     report["latency_ms"] = dict(runs=len(times), p50=float(np.median(times)),
                                 p95=float(np.percentile(times, 95)), max=max(times))
@@ -118,7 +122,7 @@ def main():
     last = phrase.units[-1]
     frame = int(np.ceil((last.note.start+phrase.lead)/HOP-.5))
     edited[frame:] += 100.
-    changed = renderer.render(phrase, edited)
+    changed = renderer.render(phrase,edited,expression=expression)
     before = (last.start+phrase.lead)
     if not np.array_equal(audio[:before], changed[:before]):
         raise RuntimeError("The edit changed preceding units")
