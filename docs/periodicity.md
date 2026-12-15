@@ -23,8 +23,14 @@
 
 歌声上的影响小，NIT 平均误差略升。VocalSet 修正后仍有四个高于 1,150 音分的偏差。窄带谐波合成测试不能代表真实素材的错误率。测试未使用按人或材质保留的正式测试源。
 
+## 分析器版本与独立测量的局限
+
+新配方显式写入 `utvocal.analysis.v2.1`。训练缓存、抽样重放、模型导入、mixed 的低频分析和推理缓存键按同一版本选择。没有版本字段的历史检查点沿用 `utvocal.analysis.v2`，保留原候选规则。旧的单文件分析器只能以原始源码指纹读入，新缓存同时核对特征分析和周期候选两个模块的指纹。不能在一次断点续训中切换检测器。旧模式重构前后，在 21 种合成输入的 auto 和 material 模式下，42 组控制矩阵逐字节一致，旧版验证集选中录音也通过了控制重放。
+
+在 225 Hz 强谐波例上，历史 50 ms 互相关评测器连原始信号也读成 233.09 Hz，修正后渲染结果读成 233.32 Hz。独立核查时，先在相同的原始信号上确认已知最强谱线为基频，再用 Hann 窗频谱最大值做测量。以回归测试中的固定随机权重为例，原检测器使渲染主峰偏到 233 Hz。更新后不移调、升半音、降半音分别测得 225.00、238.50、212.50 Hz。3.4 kHz 低通后再互相关约为 225.01、238.39、212.38 Hz。此处只有受控信号能保证最强谱线等于基频。保留旧评测器和原有分母，其他数据上不能擅自把低通前后的差异都算成合成错误或都豁免。
+
 ~~~powershell
 python experiments/pitch_valleys.py --data data/v22_corpus --out outputs/check/valley.json
 python experiments/pitch_valleys.py --holdout --out outputs/check/valley-extra.json
-python -m unittest tests.test_periodicity
+python -m unittest tests.test_periodicity tests.test_runtime_v2 tests.test_pretrain
 ~~~

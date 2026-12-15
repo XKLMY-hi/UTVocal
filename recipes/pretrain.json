@@ -1,0 +1,25 @@
+{
+  "model": {
+    "width": 192,
+    "depth": 6,
+    "latent": 256,
+    "encoder_depth": 3,
+    "tokens_per_block": 4,
+    "synthesis": "anchored",
+    "condition_encoder": true
+  },
+  "purpose": "pretrain",
+  "population": "with_nitech",
+  "steps": 96000,
+  "batch": 12,
+  "blocks": 48,
+  "warmup": 1200,
+  "validation_every": 2000,
+  "save_every": 1000,
+  "per_family": 48,
+  "lr": 0.0008,
+  "seed": 6347,
+  "split_high": true,
+  "analysis": "utvocal.analysis.v2.1",
+  "precision": "fp32"
+}
