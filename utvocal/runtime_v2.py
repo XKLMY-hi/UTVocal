@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from . import analysis_v2 as ac
-from . import mixed, resampling
+from . import bandwidth, mixed, resampling
 from .dsp import HOP, expand
 from .inference import STRIDE, control_curve
 from .provenance import sha256
@@ -25,6 +25,7 @@ class V2Packet:
     mode: str
     angles: np.ndarray | None = None
     floor: np.ndarray | None = None
+    upper_share: np.ndarray | None = None
 
     def validate(self):
         blocks = (self.samples+STRIDE-1)//STRIDE
@@ -55,6 +56,11 @@ class V2Packet:
             if (self.mode == "material" or a.shape != (blocks, PHASE_ORDERS)
                     or a.dtype != np.float32 or not np.isfinite(a).all() or abs(a).max() > np.pi+1e-5):
                 raise ValueError("Corrupt V2 phase references")
+        if self.upper_share is not None:
+            share = self.upper_share
+            if (share.shape != (blocks,) or share.dtype != np.float32 or not np.isfinite(share).all()
+                    or (share < 0).any() or (share > 1).any()):
+                raise ValueError("Invalid upper-band power ratio")
 
     def save(self, path):
         self.validate()
@@ -63,6 +69,8 @@ class V2Packet:
             extra = {} if self.angles is None else {"angles":self.angles}
             if self.floor is not None:
                 extra.update(floor=self.floor, mixed_version=mixed.VERSION)
+            if self.upper_share is not None:
+                extra.update(upper_share=self.upper_share, upper_version=bandwidth.VERSION)
             np.savez(file, format=PACKET, frames=self.frames, z=self.z, samples=self.samples,
                      checkpoint=self.checkpoint, mode=self.mode, **extra)
 
@@ -73,8 +81,12 @@ class V2Packet:
                 raise ValueError("Unsupported packet for V2")
             if "floor" in state and ("mixed_version" not in state or state["mixed_version"].item() != mixed.VERSION):
                 raise ValueError("Unsupported mixed-voice analysis version")
+            if (("upper_share" in state) != ("upper_version" in state)
+                    or ("upper_share" in state and state["upper_version"].item() != bandwidth.VERSION)):
+                raise ValueError("Unsupported upper-band analysis version")
             packet = cls(state["frames"], state["z"], int(state["samples"].item()),
-                         state["checkpoint"].item(), state["mode"].item(), state.get("angles"), state.get("floor"))
+                         state["checkpoint"].item(), state["mode"].item(), state.get("angles"),
+                         state.get("floor"), state.get("upper_share"))
         packet.validate()
         return packet
 
@@ -82,7 +94,7 @@ class V2Packet:
 class V2Codec:
     packet_type = V2Packet
 
-    def __init__(self, checkpoint: Path, device="cpu", *, mode="auto", state=None):
+    def __init__(self, checkpoint: Path, device="cpu", *, mode="auto", state=None, split_high=None):
         if mode not in ("auto", "mixed", "material"):
             raise ValueError("Use auto, mixed or material analysis")
         self.checkpoint = sha256(checkpoint)
@@ -102,6 +114,11 @@ class V2Codec:
             self.cache_tag += ":"+self.resampler
         if self.mode == "mixed":
             self.cache_tag += ":"+mixed.VERSION
+        self.split_high = self.provenance["recipe"].get("split_high", False) if split_high is None else split_high
+        if type(self.split_high) is not bool:
+            raise ValueError("Expected a boolean upper-band option")
+        if self.split_high:
+            self.cache_tag += ":"+bandwidth.VERSION
         with torch.random.fork_rng(devices=[]):
             self.model = EditableCodec(ModelConfig(**self.provenance["recipe"]["model"]))
         self.model.load_state_dict(state["model"])
@@ -119,11 +136,13 @@ class V2Codec:
             p, floor = mixed.analyze(padded, p)
         wave = torch.from_numpy(padded).to(self.device)[None]
         params = torch.from_numpy(p).to(self.device)[None]
-        z = self.model.encode(wave, params)
+        spectrum = self.model.spectrum(wave)
+        z = self.model.encode_spectrum(spectrum, params)
+        share = bandwidth.analyze(spectrum)[0].cpu().numpy() if self.split_high else None
         angles = None
         if self.mode != "material" and self.model.carrier.anchored:
             angles = self.model.carrier.analyze_phase(wave, params)[0].cpu().numpy()
-        packet = V2Packet(p, z[0].cpu().numpy(), len(x), self.checkpoint, self.mode, angles, floor)
+        packet = V2Packet(p, z[0].cpu().numpy(), len(x), self.checkpoint, self.mode, angles, floor, share)
         packet.validate()
         return packet
 
@@ -156,6 +175,9 @@ class V2Codec:
         if packet.floor is not None:
             floor = torch.tensor(packet.floor, device=self.device)[None]
             p, residual = mixed.separate(self.model, p, residual, floor, (seed+9520) % 2**64)
+        if packet.upper_share is not None:
+            share = torch.tensor(packet.upper_share, device=self.device)[None]
+            residual = bandwidth.restore(self.model, residual, p, share)
         return p, residual, self.quadrature(packet)
 
     @torch.inference_mode()
