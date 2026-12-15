@@ -90,13 +90,23 @@ def scan(root: Path, encoding=None):
                             start_sample=first, end_sample=last, source=source, line=line))
 
     text_files = []
+    # VCV banks can have dozens of aliases for a single recording. Resolve a
+    # known path only once within this scan. Never cache across bank revisions.
+    resolved = {}
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or not path.resolve().is_relative_to(root):
-            continue
         key = path.relative_to(root).as_posix()
-        if path.name.lower() == "oto.ini" or key.lower() == "prefix.map":
+        text_file = path.name.lower() == "oto.ini" or key.lower() == "prefix.map"
+        if not text_file and path.suffix.lower() != ".wav":
+            continue
+        if not path.is_file():
+            continue
+        target = path.resolve()
+        if not target.is_relative_to(root):
+            continue
+        if text_file:
             text_files.append(path)
-        elif path.suffix.lower() == ".wav":
+        else:
+            resolved[path] = target
             try:
                 info = sf.info(path)
                 if info.frames <= 0:
@@ -127,7 +137,10 @@ def scan(root: Path, encoding=None):
                     prefix[pitch] = dict(prefix=before, suffix=after)
                     continue
                 file, alias, times = _oto(line)
-                wav = (path.parent / file).resolve()
+                candidate = path.parent / file
+                wav = resolved.get(candidate)
+                if wav is None:
+                    wav = candidate.resolve()
                 if not wav.is_relative_to(root):
                     raise ValueError("Reference outside the voicebank")
                 key = wav.relative_to(root).as_posix()

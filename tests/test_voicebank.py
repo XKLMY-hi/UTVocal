@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
@@ -60,3 +61,22 @@ class VoicebankTests(unittest.TestCase):
         self.assertEqual(len(report["diagnostics"]), 1)
         self.assertEqual(report["entries"][0]["alias"], "あ")
         self.assertEqual(report["entries"][0]["source"], "filename")
+
+    def test_repeated_vcv_aliases_reuse_only_this_scans_paths(self):
+        names = [f"あ.wav=a x{i},0,0,0,0,0" for i in range(80)]
+        (self.bank / "oto.ini").write_text("\n".join(names),encoding="utf8")
+        unrelated = self.bank/"unrelated.txt"
+        unrelated.write_text("ignored")
+        original = Path.resolve
+        calls = []
+        def traced(path,*args,**kwargs):
+            calls.append(path.name)
+            return original(path,*args,**kwargs)
+        with patch.object(Path,"resolve",traced):
+            report = scan(self.root)
+        self.assertEqual(len(report["entries"]),80)
+        self.assertEqual(calls.count("あ.wav"),1)
+        self.assertNotIn(unrelated.name,calls)
+        self.assertEqual(report["entries"][-1]["end_sample"],44100)
+        sf.write(self.bank/"あ.wav",np.zeros(3000),44100)
+        self.assertEqual(scan(self.root)["entries"][-1]["end_sample"],3000)
