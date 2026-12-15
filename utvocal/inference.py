@@ -77,12 +77,15 @@ def control_curve(value, packet, device, name, low, high):
 
 
 class LocalCodec:
+    packet_type = Packet
+    cache_tag = "v1"
+
     def __init__(self, checkpoint: Path, device="cpu", *, pitch_head: Path | None = None,
-                 lock_phase=True):
+                 lock_phase=True, _state=None):
         self.lock_phase = lock_phase
         self.device = torch.device(device)
         self.checkpoint = sha256(checkpoint)
-        state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True) if _state is None else _state
         self.training_info = {k: state[k] for k in (
             "step", "parent", "manifest", "wave_weight", "lr", "band_weight", "resonance"
         ) if k in state}
@@ -145,3 +148,18 @@ class LocalCodec:
         if not np.isfinite(out).all():
             raise ValueError("Nonfinite output")
         return out
+
+
+def open_codec(checkpoint, device="cpu", *, pitch_head=None, mode="auto"):
+    """Dispatch by the trusted weight format. Never silently mix V1 and V2."""
+    from .runtime_v2 import V2Codec
+    from .v2 import FORMAT as V2
+
+    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if state.get("format") == V2:
+        if pitch_head is not None:
+            raise ValueError("V2 contains its own carrier. Omit --pitch-head.")
+        return V2Codec(checkpoint, device, mode=mode, state=state)
+    if state.get("format") or mode != "auto":
+        raise ValueError("Expected V1 base weights or V2 inference weights")
+    return LocalCodec(checkpoint, device, pitch_head=pitch_head, _state=state)

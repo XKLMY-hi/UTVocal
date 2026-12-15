@@ -1,0 +1,18 @@
+{
+  "model": {
+    "width": 64,
+    "depth": 2,
+    "latent": 32,
+    "encoder_depth": 1
+  },
+  "purpose": "smoke",
+  "steps": 24,
+  "batch": 2,
+  "blocks": 16,
+  "warmup": 4,
+  "validation_every": 12,
+  "save_every": 6,
+  "per_family": 2,
+  "lr": 0.001,
+  "seed": 6347
+}

@@ -25,24 +25,10 @@ class Block(nn.Module):
         return x + self.ff(self.dw(x.transpose(1, 2)).transpose(1, 2))
 
 
-class DecoderProbe(nn.Module):
-    def __init__(self, width=192, depth=6):
+class SpectralTransform(nn.Module):
+    def __init__(self):
         super().__init__()
-        self.stem = nn.Linear(32 + 23 + 2, width)
-        self.identity = nn.Linear(256, width)
-        self.blocks = nn.Sequential(*(Block(width) for _ in range(depth)))
-        self.head = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 5 * BINS))
         self.register_buffer("window", torch.hann_window(FFT))
-        self.register_buffer("k", torch.arange(1, 9).float())
-
-    def excite(self, cents, gate):
-        length = cents.size(1) * HOP
-        f = 440 * torch.exp2(expand(cents, length) / 1200)
-        # This benchmark starts at phase zero. Use a carried phase for local edits.
-        phase = (f.double().cumsum(1) * (2 * math.pi / SR)).remainder(2 * math.pi)
-        fade = ((0.5 * SR - f * self.k) / (0.05 * SR)).clamp(0, 1)
-        sines = torch.sin(phase.float() * self.k) * fade / self.k
-        return (sines.sum(-1, keepdim=True) * expand(gate, length)).squeeze(-1)
 
     def spectrum(self, x):
         frames = F.pad(x, (PAD, PAD)).unfold(1, FFT, HOP)
@@ -60,6 +46,25 @@ class DecoderProbe(nn.Module):
 
         denom = overlap(self.window.square().expand(1, frames, -1))
         return overlap(wave) / denom.clamp_min(1e-7)
+
+
+class DecoderProbe(SpectralTransform):
+    def __init__(self, width=192, depth=6):
+        super().__init__()
+        self.stem = nn.Linear(32 + 23 + 2, width)
+        self.identity = nn.Linear(256, width)
+        self.blocks = nn.Sequential(*(Block(width) for _ in range(depth)))
+        self.head = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, 5 * BINS))
+        self.register_buffer("k", torch.arange(1, 9).float())
+
+    def excite(self, cents, gate):
+        length = cents.size(1) * HOP
+        f = 440 * torch.exp2(expand(cents, length) / 1200)
+        # This benchmark starts at phase zero. Use a carried phase for local edits.
+        phase = (f.double().cumsum(1) * (2 * math.pi / SR)).remainder(2 * math.pi)
+        fade = ((0.5 * SR - f * self.k) / (0.05 * SR)).clamp(0, 1)
+        sines = torch.sin(phase.float() * self.k) * fade / self.k
+        return (sines.sum(-1, keepdim=True) * expand(gate, length)).squeeze(-1)
 
     def forward(self, z, a, cents, active, g):
         n = a.size(1)

@@ -8,7 +8,8 @@ import torch
 
 from .dsp import HOP, SR, expand
 from .harmonics import confidence, features, phase_offsets
-from .inference import LocalCodec, Packet, load_audio
+from .inference import LocalCodec, load_audio
+from .runtime_v2 import V2Codec
 from .provenance import sha256
 from .score import Score, Unit, layout, pitch_plan
 from .voicebank import scan
@@ -26,9 +27,16 @@ class Source:
 
 
 @dataclass(frozen=True)
+class V2Source:
+    samples: int
+    controls: torch.Tensor
+    residual: torch.Tensor
+
+
+@dataclass(frozen=True)
 class Phrase:
     units: tuple[Unit, ...]
-    sources: tuple[Source, ...]
+    sources: tuple[Source | V2Source, ...]
     lead: int
     samples: int
     pitch: np.ndarray
@@ -60,8 +68,8 @@ def time_map(unit, source_samples):
 
 class PhraseRenderer:
     """In-memory snapshot of one bank. Re-open after changes to oto or WAV data."""
-    def __init__(self, bank: Path, codec: LocalCodec, cache=None, *, encoding=None):
-        if codec.head is None:
+    def __init__(self, bank: Path, codec: LocalCodec | V2Codec, cache=None, *, encoding=None):
+        if isinstance(codec, LocalCodec) and codec.head is None:
             raise ValueError("Score rendering requires a trained pitch head")
         self.bank = bank.resolve()
         self.codec = codec
@@ -77,12 +85,14 @@ class PhraseRenderer:
         if path not in self.files:
             self.files[path] = sha256(path)
         if self.cache:
-            key = f"v1:{self.codec.checkpoint}:{self.files[path]}:{start}:{end}"
+            key = f"{self.codec.cache_tag}:{self.codec.checkpoint}:{self.files[path]}:{start}:{end}"
             dest = self.cache / (hashlib.sha256(key.encode()).hexdigest()+".npz")
             if dest.exists():
-                packet = Packet.load(dest)
+                packet = self.codec.packet_type.load(dest)
                 if packet.checkpoint != self.codec.checkpoint:
                     raise ValueError("Cached packet incompatible with codec")
+                if isinstance(self.codec, V2Codec) and packet.mode != self.codec.mode:
+                    raise ValueError("Wrong analysis mode in cached packet")
                 self.cache_hits += 1
                 return packet
         packet = self.codec.encode(load_audio(path, start=start, stop=end))
@@ -96,6 +106,11 @@ class PhraseRenderer:
         if key in self.sources:
             return self.sources[key]
         packet = self._packet(self.bank/key[0], key[1], key[2])
+        if isinstance(self.codec, V2Codec):
+            p, z = self.codec.tensors(packet)
+            source = V2Source(packet.samples, p, self.codec.residual(p, z))
+            self.sources[key] = source
+            return source
         model, head, device = self.codec.model, self.codec.head, self.codec.device
         params = torch.tensor(packet.frames, device=device)[None]
         z = torch.tensor(packet.z, device=device)[None]
@@ -134,13 +149,16 @@ class PhraseRenderer:
         frames = np.arange(len(mapping)) + start/HOP
         target = np.interp(frames, np.arange(len(pitch)), pitch)
         cents = torch.tensor(target, dtype=torch.float32, device=device).view(1, -1, 1)
-        level = warp(source.level)
-        voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),
-                                            level, (warp(source.cos), warp(source.sin)))
         # Keep the residual complex bins intact to avoid phase cancellation on consonants.
         residual = source.residual.index_select(1, pos.round().long())
-        audio = self.codec.model.synthesize(residual) + voice
-        audio *= expand(((level-1e-5)/9e-5).clamp(0, 1), audio.size(-1)).squeeze(-1)
+        if isinstance(source, V2Source):
+            audio = self.codec.model.render(residual, warp(source.controls), cents)
+        else:
+            level = warp(source.level)
+            voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),
+                                                level, (warp(source.cos), warp(source.sin)))
+            audio = self.codec.model.synthesize(residual) + voice
+            audio *= expand(((level-1e-5)/9e-5).clamp(0, 1), audio.size(-1)).squeeze(-1)
         signal = audio[0, :duration]
         if unit.fade_in:
             signal[:unit.fade_in] *= torch.linspace(0., torch.pi/2, unit.fade_in, device=device).sin()

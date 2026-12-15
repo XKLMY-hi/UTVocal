@@ -36,11 +36,11 @@ def score_command(args, parser):
 
     import soundfile as sf
     import torch
-    from .inference import LocalCodec
+    from .inference import open_codec
     from .phrase import PhraseRenderer
 
     torch.set_num_threads(4)
-    codec = LocalCodec(args.checkpoint, args.device, pitch_head=args.pitch_head)
+    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head)
     renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
     phrase = renderer.prepare(score, flat=args.flat)
     pitch = curve(args.pitch, None, parser)
@@ -76,7 +76,7 @@ def main(argv=None):
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--checkpoint", type=Path, required=True)
-            cmd.add_argument("--pitch-head", type=Path, required=True)
+            cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
             cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     for action in ("encode", "decode", "reconstruct"):
         cmd = sub.add_parser(action)
@@ -94,6 +94,8 @@ def main(argv=None):
             gain.add_argument("--gain-db", type=float, default=0., help="Output gain in dB")
             gain.add_argument("--gain-curve", type=Path, help="JSON array of dB gains at 200 Hz")
         if action != "decode":
+            cmd.add_argument("--mode", choices=("auto", "material"), default="auto",
+                             help="V2 material disables the harmonic carrier for nonperiodic sounds")
             cmd.add_argument("--alias", help="Read this oto alias from a voicebank directory")
             cmd.add_argument("--note", help="Apply prefix.map for this note, e.g. D4")
             cmd.add_argument("--encoding", help="Text encoding for unmarked voicebank files")
@@ -124,11 +126,13 @@ def main(argv=None):
     import soundfile as sf
     import torch
     from .dsp import SR
-    from .inference import LocalCodec, Packet, load_audio
+    from .inference import load_audio, open_codec
 
     torch.set_num_threads(4)
+    codec = open_codec(args.checkpoint, args.device, pitch_head=getattr(args, "pitch_head", None),
+                       mode=getattr(args, "mode", "auto"))
     if args.action == "decode":
-        packet = Packet.load(args.source)
+        packet = codec.packet_type.load(args.source)
     else:
         if args.alias is not None:
             from .voicebank import resolve_entry, scan
@@ -145,7 +149,6 @@ def main(argv=None):
             if args.note or args.encoding or args.source.is_dir():
                 parser.error("Use --alias to read from a voicebank directory")
             samples = load_audio(args.source)
-    codec = LocalCodec(args.checkpoint, args.device, pitch_head=getattr(args, "pitch_head", None))
     if args.action != "decode":
         packet = codec.encode(samples)
     if args.action == "encode":

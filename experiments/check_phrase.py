@@ -15,7 +15,7 @@ import torch
 
 from experiments.check_pitch import track
 from utvocal.dsp import HOP, SR
-from utvocal.inference import LocalCodec
+from utvocal.inference import open_codec
 from utvocal.phrase import PhraseRenderer
 from utvocal.provenance import sha256
 from utvocal.score import read_ust
@@ -50,7 +50,8 @@ def main():
     parser.add_argument("bank", type=Path)
     parser.add_argument("--score", type=Path, default=Path("examples/sora.ust"))
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--pitch-head", type=Path, required=True)
+    parser.add_argument("--pitch-head", type=Path, help="Required for V1")
+    parser.add_argument("--metrics-only", action="store_true", help="Write only the JSON report")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--runs", type=int, default=30)
@@ -61,7 +62,7 @@ def main():
     torch.set_num_threads(4)
     start = time.perf_counter()
     score = read_ust(args.score)
-    codec = LocalCodec(args.checkpoint, args.device, pitch_head=args.pitch_head)
+    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head)
     renderer = PhraseRenderer(args.bank, codec, args.cache)
     phrase = renderer.prepare(score)
     if args.device == "cuda":
@@ -69,8 +70,11 @@ def main():
     report = dict(device=args.device, torch=str(torch.__version__), samples=phrase.samples,
                   leading_samples=phrase.lead, setup_s=time.perf_counter()-start,
                   cached=renderer.cache_hits, score=sha256(args.score), base=codec.checkpoint,
-                  head=sha256(args.pitch_head), source_hashes={str(p.relative_to(renderer.bank)):v
+                  head=sha256(args.pitch_head) if args.pitch_head else None,
+                  source_hashes={str(p.relative_to(renderer.bank)):v
                                                              for p,v in renderer.files.items()})
+    if args.device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
     times = []
     for i in range(5+args.runs):
         start = time.perf_counter()
@@ -82,6 +86,8 @@ def main():
         raise RuntimeError("Reapplying the same absolute pitch changed the result")
     report["latency_ms"] = dict(runs=len(times), p50=float(np.median(times)),
                                 p95=float(np.percentile(times, 95)), max=max(times))
+    if args.device == "cuda":
+        report["peak_allocated_bytes"] = torch.cuda.max_memory_allocated()
     report["quality"] = measure(phrase, audio)
 
     # A controlled +100 cent replacement on the last note only.
@@ -100,9 +106,10 @@ def main():
     usable = diff[region & np.isfinite(diff)]
     report["edit"] = dict(frames=len(usable), median_cents=float(np.median(usable)) if len(usable) else None)
     args.out.mkdir(parents=True)
-    for name, signal, pitch in [("sora", audio, phrase.pitch), ("edited", changed, edited)]:
-        sf.write(args.out/(name+".wav"), signal, SR, subtype="FLOAT")
-        (args.out/(name+".json")).write_text(json.dumps(pitch.tolist()), encoding="utf8")
+    if not args.metrics_only:
+        for name, signal, pitch in [("sora", audio, phrase.pitch), ("edited", changed, edited)]:
+            sf.write(args.out/(name+".wav"), signal, SR, subtype="FLOAT")
+            (args.out/(name+".json")).write_text(json.dumps(pitch.tolist()), encoding="utf8")
     (args.out/"report.json").write_text(json.dumps(report, ensure_ascii=False, allow_nan=False,
                                                    indent=2), encoding="utf8")
     print(args.device, "setup", report["setup_s"], "cached", report["cached"],
