@@ -57,7 +57,7 @@ python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --ex
 | 主题 | 文档 |
 | --- | --- |
 | 产品范围与验收 | [需求](docs/requirements.md) · [研发路线](docs/roadmap.md) |
-| 声库与角色身份 | [音色表示](docs/timbre-architecture.md) · [编码器训练与解耦](docs/timbre-training.md) |
+| 声库与角色身份 | [音色表示](docs/timbre-architecture.md) · [编码器训练与解耦](docs/timbre-training.md) · [五名未见歌手的缺元音与唱法对照](docs/singer-prior.md) |
 | 歌声生成 | [混合声学表示](docs/acoustic-representation.md) · [神经音频编解码器](docs/neural-codec.md) |
 | 编辑器与数据 | [UTvTU 接入及素材候选](docs/utvtu-integration.md) |
 | 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) · [24,000 步规模试验](docs/v2-scale.md) |
