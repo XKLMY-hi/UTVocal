@@ -2,6 +2,7 @@
 import argparse
 from collections import defaultdict
 from dataclasses import replace
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -83,7 +84,9 @@ def metrics(record, x, models, base):
     relative = np.linalg.norm(gain-y*10**(-3/20))/max(np.linalg.norm(y), 1e-10)
     if relative > 1e-5:
         raise ValueError("Unexpected gain curve response")
-    return dict(**record, samples=len(x), gain_error=float(relative), systems=metrics_by_arm, edits=edits)
+    return dict(**record, samples=len(x), gain_error=float(relative), systems=metrics_by_arm, edits=edits,
+                input_sha256=hashlib.sha256(x.astype("<f4",copy=False)).hexdigest(),
+                reference_sha256=hashlib.sha256(np.nan_to_num(ref).astype("<f8")).hexdigest())
 
 
 def aggregate(rows):
@@ -121,13 +124,15 @@ if __name__ == "__main__":
     parser.add_argument("--ojama", type=Path, help="Optional local, personal-research-only OJaMa comparison")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--split", choices=("valid", "test"), default="valid")
+    parser.add_argument("--retune-upper",action="store_true")
     parser.add_argument("--max-per-family", type=int, default=32)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
     args = parser.parse_args()
     if args.out.exists() or args.out.resolve().is_relative_to(args.data.resolve()) or args.max_per_family <= 0:
         parser.error("Use a new report outside the corpus and a positive sample count")
     torch.set_num_threads(2)
-    models = {m:V2Codec(args.checkpoint, args.device, mode=m) for m in ("auto", "material")}
+    models = {m:V2Codec(args.checkpoint,args.device,mode=m,retune_upper=args.retune_upper and m=="auto")
+              for m in ("auto","material")}
     base = LocalCodec(args.base, args.device) if args.base else None
     cases = []
     for item, x in panel(args.data, args.split, args.max_per_family):
@@ -141,6 +146,7 @@ if __name__ == "__main__":
                                      models, base))
     info = dict(checkpoint=models["auto"].checkpoint, step=models["auto"].step,
                 base=base.checkpoint if base else None, corpus=sha256(args.data/"corpus.json"),
+                retune_upper=args.retune_upper,script=sha256(Path(__file__)),
                 split=args.split, device=args.device, torch=str(torch.__version__), numpy=np.__version__,
                 max_per_family=args.max_per_family, summary=aggregate(cases), cases=cases)
     args.out.parent.mkdir(parents=True, exist_ok=True)
