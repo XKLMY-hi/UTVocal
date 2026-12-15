@@ -34,3 +34,24 @@ python experiments/pitch_valleys.py --data data/v22_corpus --out outputs/check/v
 python experiments/pitch_valleys.py --holdout --out outputs/check/valley-extra.json
 python -m unittest tests.test_periodicity tests.test_runtime_v2 tests.test_pretrain
 ~~~
+
+## 独立 F0 标注复核
+
+[外部实验](../experiments/pitch_reference.py)使用 Rachel Bittner、Katherine Pasalo、Juan José Bosch、Gabriel Meseguer Brocal、David Rubinstein 的 [vocadito](https://zenodo.org/records/5578259)，按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用。仅做重采样、特征分析和已有 F0 标注的数值比较。没有训练、调参或使用歌词。原 ZIP 为 58,503,561 字节，SHA-256 为 `9f5a067d97ebccf5caa511c1238c476be11051d1f609527e86c3702b37601f33`。
+
+40 条录音按元数据归于 29 位歌手。原始时钟每 256 个 44.1 kHz 采样有一个参考点。原振幅保持，转到 48 kHz 后右侧补齐 20 ms 的倍数，每个标注选择最近的 5 ms 分析帧，不越过无声区插值。保留全部 140,782 个参考点，其中 92,966 个有音高。低于 70 Hz 的少数标注也保留。以下比较原有 ACTIVE 位，以及额外要求连续值 STRENGTH ≥0.5 的判读方式。两者都不改写编解码器和训练缓存。
+
+| 规则 | 有音高 ±50 音分命中 | 无音高误报 /47,816 | 八度误差 | 全体正确率 |
+| --- | ---: | ---: | ---: | ---: |
+| V2，ACTIVE | 90,836 | 16,428 | 908 | 86.82% |
+| V2.1，ACTIVE | 91,041 | 16,722 | 910 | 86.75% |
+| V2，强度门槛 | 90,507 | 9,893 | 877 | 91.23% |
+| V2.1，强度门槛 | 90,708 | 10,015 | 879 | 91.28% |
+
+全体正确计有音高且误差在 ±50 音分内，或参考和输出均无音高。V2.1 的 ACTIVE 条件在有音高点新增 238 个命中，丢失 33 个。每人汇总后再等权，21 人提高、2 人降低、6 人相同。按歌手配对自助重采样 4,096 次，平均变化 +0.291 个百分点，95% 区间 [+0.138, +0.503]。但全体正确率的对应变化为 −0.047 个百分点，区间 [−0.159, +0.109]。910 个八度误差有 413 个来自录音 34，另 163 个来自录音 2。输出 pitch、清浊判定和标注之间的差异需要分开处理。
+
+自动音高编辑若采用周期强度门槛，29 位歌手的全体正确率均升高，同时有音高点的命中下降。弱周期帧可能仍有合成价值。目前不把二值判定替换回连续激励。
+
+~~~powershell
+python experiments/pitch_reference.py --archive data/eval-pitch/vocadito.zip --out outputs/check/vocadito.json
+~~~
