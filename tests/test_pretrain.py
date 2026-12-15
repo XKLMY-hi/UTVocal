@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 import torch
 
-from utvocal.pretrain import corpus, features, runner
+from utvocal.pretrain import corpus, features, nitech, runner
 from utvocal.pretrain.sampling import Sampler
 from utvocal.v2 import ModelConfig
 
@@ -32,6 +32,11 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(corpus.source_role("vocalset/female6"), "valid")
         self.assertEqual(corpus.source_role("vocalset/male5"), "test")
         self.assertEqual(corpus.source_role("lux/lux"), "train")
+        self.assertEqual(corpus.source_role(nitech.FAMILY), "train")
+        with self.assertRaises(ValueError):
+            corpus.source_role("nitech/unknown")
+        with self.assertRaises(ValueError):
+            corpus.prepare(self.root/"empty", self.root/"invalid", synthetic_only=True, with_nitech=True)
         self.assertIsNone(corpus.vocal_meta("FULL/male8/excerpts/vibrato/m9_caro_vibrato.wav"))
         item = corpus.vocal_meta("FULL/female5/arpeggios/straight/f5_arpeggios_straight_o.wav")
         self.assertEqual((item["family"], item["vowel"]), ("vocalset/female5", "o"))
@@ -44,6 +49,25 @@ class CorpusTests(unittest.TestCase):
             altered["items"][-1][prop] = altered["items"][0][prop]
             with self.assertRaises(ValueError, msg=prop):
                 corpus.validate(altered)
+
+    def test_nitech_label_timelines(self):
+        # Two phones share one score note. The measured onset precedes the written note.
+        mono = b"0 900000 pau\n900000 1400000 k\n1400000 3000000 a\n"
+        full = (b"0 1000000 x-pau+k/E:xx]x\n1000000 3000000 pau-k+a/E:Db4]x\n"
+                b"1000000 3000000 k-a+pau/E:Db4]x\n")
+        labels = nitech.align(mono, full, 14400)
+        self.assertEqual([v.midi for v in labels], [None,61,61])
+        self.assertEqual(labels[1].start, 4320)
+        self.assertEqual(labels[1].score_start, 4800)
+        self.assertEqual(labels[1].score_start, labels[2].score_start)
+        self.assertEqual(nitech.note("Gb4"), nitech.note("F#4"))
+        with self.assertRaises(ValueError):
+            nitech.note("C?4")
+        for a,b,n in ((mono, full, 17000), (mono, full.replace(b"k-a+", b"k-i+"), 14400),
+                      (mono, full.replace(b"1000000 3000000", b"1300000 3000000"), 14400),
+                      (mono.splitlines()[0], full, 14400), (mono.replace(b"900000 14",b"9000010 14"), full,14400)):
+            with self.assertRaises(ValueError):
+                nitech.align(a,b,n)
 
     def test_hash_guards(self):
         for folder, name in [(self.data, "pcm.f32"), (self.controls, "frames.f32")]:

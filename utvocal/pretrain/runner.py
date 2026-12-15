@@ -12,7 +12,7 @@ import torch
 
 from .. import analysis_v2, dsp, harmonics, resampling, v2
 from ..provenance import sha256
-from . import corpus, features, objective, sampling
+from . import corpus, features, nitech, objective, sampling
 
 
 TRAIN_FORMAT = "utvocal.pretrain.v2"
@@ -33,6 +33,7 @@ class Recipe:
     seed: int = 6347
     accumulate: int = 1
     precision: str = "fp32"
+    population: str = "any"
 
     @classmethod
     def parse(cls, d):
@@ -41,6 +42,8 @@ class Recipe:
     def __post_init__(self):
         if self.purpose not in ("smoke", "pilot", "pretrain") or self.precision not in ("fp32", "bf16"):
             raise ValueError("Unknown recipe type or precision")
+        if self.population not in ("any", "base", "with_nitech"):
+            raise ValueError("Unknown training population")
         for key in ("steps", "batch", "blocks", "validation_every", "save_every", "per_family", "accumulate"):
             if type(getattr(self, key)) is not int or getattr(self, key) <= 0:
                 raise ValueError(f"Expected a positive integer for {key}")
@@ -58,10 +61,19 @@ class Recipe:
     def seconds_per_step(self):
         return self.batch*self.accumulate*self.blocks*.02
 
+    def check_data(self, meta):
+        if self.purpose == "pretrain" and meta.get("resampler") != resampling.VERSION:
+            raise ValueError("Rebuild the corpus with the current anti-alias filter before pretraining")
+        if self.purpose != "smoke" and meta["synthetic_only"]:
+            raise ValueError("Only smoke runs may use generated fixtures alone")
+        if self.population != "any" and (meta["synthetic_only"] or
+                ("nitech" in meta["releases"]) != (self.population == "with_nitech")):
+            raise ValueError("Training population does not match the recipe")
+
 
 def fingerprint():
     return {module.__name__: sha256(Path(module.__file__)) for module in
-            (analysis_v2, dsp, harmonics, resampling, v2, corpus, features, objective, sampling)} | {
+            (analysis_v2, dsp, harmonics, resampling, v2, corpus, features, nitech, objective, sampling)} | {
                 "runner": sha256(Path(__file__))}
 
 
@@ -146,6 +158,7 @@ def synchronize(device):
 
 
 def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_every=100):
+    wall_start = time.perf_counter()
     if out.exists() or out.resolve().is_relative_to(data.resolve()) or out.resolve().is_relative_to(controls.resolve()):
         raise ValueError("Use a new output directory outside the input stores")
     last = cfg.steps if stop_after is None else stop_after
@@ -155,10 +168,7 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
     if cfg.precision == "bf16" and (device.type != "cuda" or not torch.cuda.is_bf16_supported(including_emulation=False)):
         raise ValueError("This recipe requires CUDA with native BF16 support")
     dataset = features.load(data, controls, full=cfg.purpose=="pretrain")
-    if cfg.purpose == "pretrain" and dataset[0].get("resampler") != resampling.VERSION:
-        raise ValueError("Rebuild the corpus with the current anti-alias filter before pretraining")
-    if cfg.purpose != "smoke" and dataset[0]["synthetic_only"]:
-        raise ValueError("Only smoke runs may use generated fixtures alone")
+    cfg.check_data(dataset[0])
     train = sampling.Sampler(*dataset, seed=cfg.seed, blocks=cfg.blocks, split="train")
     valid = sampling.Sampler(*dataset, seed=cfg.seed, blocks=cfg.blocks, split="valid")
     torch.manual_seed(cfg.seed)
@@ -220,12 +230,14 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
         save(start)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
-    elapsed, count, timings, rows = 0., 0, [], []
+    elapsed, count, timings, rows, waits = 0., 0, [], [], []
+    startup_s = time.perf_counter()-wall_start
     with (out/"train.jsonl").open("x", encoding="utf8") as log, ThreadPoolExecutor(1) as reader:
         pending = reader.submit(read_batch, train, cfg, start+1)
         for step in range(start+1, last+1):
             t0 = time.perf_counter()
             batch = pending.result()
+            waits.append(time.perf_counter()-t0)
             if step < last:
                 pending = reader.submit(read_batch, train, cfg, step+1)
             row = train_step(model, opt, batch, device, criterion, cfg, step)
@@ -238,7 +250,9 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
             if len(rows) >= log_every or step == last or step % cfg.validation_every == 0:
                 metrics = reduce_batches(rows)
                 event = dict(step=step, lr=cfg.rate(step), steps=len(rows), train_s=elapsed,
-                             last_s=float(np.mean(timings[-len(rows):])), **metrics)
+                             last_s=float(np.mean(timings[-len(rows):])),
+                             mean_wait_s=float(np.mean(waits[-len(rows):])),
+                             wall_s=time.perf_counter()-wall_start, **metrics)
                 log.write(json.dumps(event, allow_nan=False)+"\n")
                 log.flush()
                 print("step", step, "loss", round(event["loss"], 5), "step_ms",
@@ -252,6 +266,8 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
     warm = min(10, count//4)
     steady = timings[warm:]
     result = dict(step=last, steps_ran=count, train_s=elapsed, warmup_excluded=warm,
+                  startup_s=startup_s, wall_s=time.perf_counter()-wall_start,
+                  data_wait_s=sum(waits), data_wait_fraction=sum(waits[warm:])/sum(steady),
                   median_s=float(np.median(steady)), p95_s=float(np.percentile(steady, 95)),
                   mean_s=float(np.mean(steady)), audio_s_per_s=float(cfg.seconds_per_step/np.mean(steady)),
                   best_score=best, best_step=min(history, key=lambda r:r["score"])["step"],

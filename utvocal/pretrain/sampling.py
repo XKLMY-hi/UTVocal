@@ -44,7 +44,8 @@ class Sampler:
             self.weights[name] = np.cumsum(weight/weight.sum())
         self.names = sorted(self.groups)
         domains = [key.split("/")[0] for key in self.names]
-        mix = dict(vocalset=.75, lux=.12, generated=.13)
+        mix = (dict(vocalset=.69, lux=.10, generated=.13, nitech=.08) if "nitech" in domains
+               else dict(vocalset=.75, lux=.12, generated=.13))
         prob = np.array([mix[s]/domains.count(s) for s in domains])
         self.cumulative = np.cumsum(prob/prob.sum())
 

@@ -13,6 +13,7 @@ import soundfile as sf
 from .. import resampling
 from ..dsp import HOP, SR
 from ..provenance import sha256
+from . import nitech
 from .materials import FAMILIES, generate
 
 
@@ -33,6 +34,7 @@ CREDITS = {
     "lux": dict(license="CC-BY-4.0", url="https://huggingface.co/datasets/Lami/Lux-Japanese-Speech-Corpus",
                 title="Lux Japanese Speech Corpus (raw ITA)", author="Lami"),
     "generated": dict(license="project", generator="utvocal/pretrain/materials.py"),
+    "nitech": nitech.CREDIT,
 }
 
 
@@ -47,7 +49,7 @@ def source_role(family):
         return "test" if label in TEST else "valid" if label in VALID else "train"
     if tag == "generated" and label in FAMILIES:
         return FAMILIES[label]
-    if family == "lux/lux":
+    if family in ("lux/lux", nitech.FAMILY):
         return "train"
     raise ValueError(f"Unknown performer or source family: {family}")
 
@@ -110,7 +112,7 @@ def convert(signal, rate):
     return np.ascontiguousarray(signal*gain, dtype="<f4"), gain
 
 
-def examples(root, releases, exclusions, *, synthetic_only, takes):
+def examples(root, releases, exclusions, *, synthetic_only, takes, with_nitech=False):
     if not synthetic_only:
         for meta, raw in recordings(root, releases, exclusions):
             signal, rate = sf.read(io.BytesIO(raw), dtype="float32", always_2d=True)
@@ -126,13 +128,24 @@ def examples(root, releases, exclusions, *, synthetic_only, takes):
             yield dict(id=f"generated/{family}/{index}", family=f"generated/{family}",
                        source_sha256=digest(x.tobytes()), task="instrument", style=family,
                        vowel=None, channels=1, mode=mode), x, SR
+    if with_nitech:
+        # Append without moving any validation or test source. Score labels
+        # are validated by the reader but never enter the codec objective.
+        releases["nitech"] = nitech.SHA
+        for stem, h, x, _ in nitech.load(root/nitech.ARCHIVE):
+            yield dict(id="nitech/"+stem+".raw", family=nitech.FAMILY, source_sha256=h,
+                       task="song", style="sung", vowel=None, channels=1, mode="auto"), x, SR
 
 
 def validate(manifest, *, full=False):
     if (manifest.get("format") != FORMAT or manifest.get("rate") != SR
             or manifest.get("stride") != BLOCK):
         raise ValueError("Incompatible PCM corpus")
-    allowed = {"generated"} if manifest["synthetic_only"] else set(CREDITS)
+    allowed = {"generated"} if manifest["synthetic_only"] else {"generated","vocalset","lux"}
+    if not manifest["synthetic_only"] and "nitech" in manifest["releases"]:
+        allowed.add("nitech")
+        if manifest["releases"]["nitech"] != nitech.SHA:
+            raise ValueError("Unexpected Nitech release")
     if set(manifest["releases"]) != allowed or manifest["credits"] != {k:CREDITS[k] for k in allowed}:
         raise ValueError("Unexpected corpus sources or missing attribution")
     if full and manifest["synthetic_only"]:
@@ -164,15 +177,26 @@ def validate(manifest, *, full=False):
     expected = {f"generated/{x}" for x in FAMILIES}
     if not manifest["synthetic_only"]:
         expected |= {f"vocalset/{s}" for s in SINGERS} | {"lux/lux"}
+    if "nitech" in allowed:
+        expected.add(nitech.FAMILY)
     if groups != expected or manifest["blocks"] != offset:
         raise ValueError("Missing source families or inconsistent corpus length")
     if not manifest["synthetic_only"]:
         columns = ("id", "family", "source_sha256", "split", "mode", "rate", "samples",
                    "channels", "start", "blocks")
         public = [[row[k] for k in columns] for row in manifest["items"]
-                  if not row["family"].startswith("generated/")]
+                  if row["family"].split("/")[0] in ("vocalset","lux")]
         if digest(json.dumps(public, separators=(",", ":")).encode()) != PUBLIC_ROWS:
             raise ValueError("Public source identities, roles or lengths changed")
+    if "nitech" in allowed:
+        tail = manifest["items"][-len(nitech.KEYS):]
+        if any(row["family"] != nitech.FAMILY or row["rate"] != SR or row["channels"] != 1
+               or row["mode"] != "auto" or row["blocks"] != row["samples"]//BLOCK for row in tail):
+            raise ValueError("Nitech stores the original full-rate songs after the base corpus")
+        ids = [[r["id"],r["source_sha256"],r["samples"]] for r in manifest["items"]
+               if r["family"] == nitech.FAMILY]
+        if digest(json.dumps(ids, separators=(",", ":")).encode()) != nitech.ROWS:
+            raise ValueError("Nitech song population or order changed")
     takes = manifest["takes"]
     generated = [(r["id"], r["family"]) for r in manifest["items"] if r["family"].startswith("generated/")]
     expected_generated = [(f"generated/{name}/{index}", f"generated/{name}")
@@ -182,7 +206,9 @@ def validate(manifest, *, full=False):
         raise ValueError("Unexpected generated training population")
 
 
-def prepare(root, out, *, synthetic_only=False, takes=64):
+def prepare(root, out, *, synthetic_only=False, takes=64, with_nitech=False):
+    if with_nitech and synthetic_only:
+        raise ValueError("Synthetic fixtures cannot include recorded material")
     if out.exists() or out.resolve().is_relative_to(root.resolve()) or takes <= 0:
         raise ValueError("Choose a new folder outside the raw data and positive takes")
     out.mkdir(parents=True)
@@ -190,7 +216,8 @@ def prepare(root, out, *, synthetic_only=False, takes=64):
     path = out/"pcm.f32"
     blocks = 0
     with path.open("xb") as stream:
-        for meta, audio, rate in examples(root, releases, exclusions, synthetic_only=synthetic_only, takes=takes):
+        for meta, audio, rate in examples(root, releases, exclusions, synthetic_only=synthetic_only,
+                                          takes=takes, with_nitech=with_nitech):
             split = source_role(meta["family"])
             result = convert(audio, rate)
             if result is None:

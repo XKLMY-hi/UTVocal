@@ -1,0 +1,20 @@
+{
+  "model": {
+    "width": 128,
+    "depth": 4,
+    "latent": 64,
+    "encoder_depth": 2,
+    "tokens_per_block": 4,
+    "synthesis": "anchored"
+  },
+  "purpose": "pilot",
+  "steps": 8000,
+  "batch": 6,
+  "blocks": 32,
+  "warmup": 240,
+  "validation_every": 500,
+  "save_every": 250,
+  "per_family": 18,
+  "lr": 0.001,
+  "seed": 6347
+}

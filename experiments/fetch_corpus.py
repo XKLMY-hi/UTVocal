@@ -1,13 +1,17 @@
-"""Fetch only the two pinned, public corpus releases. No accounts or uploads."""
+"""Fetch only the pinned public corpus releases. No accounts or uploads."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 LUX = "Lami/Lux-Japanese-Speech-Corpus"
@@ -62,6 +66,22 @@ def vocalset(root):
     temp.rename(path)
 
 
+def nitech(root):
+    from utvocal.pretrain import nitech as nit
+    path = root/nit.ARCHIVE
+    if path.exists():
+        with path.open("rb") as stream:
+            if path.stat().st_size != nit.SIZE or hashlib.file_digest(stream, "sha256").hexdigest() != nit.SHA:
+                raise ValueError("Existing NIT SONG070 archive mismatch")
+        return
+    blob = get(nit.URL, nit.SIZE)
+    if len(blob) != nit.SIZE or hashlib.sha256(blob).hexdigest() != nit.SHA:
+        raise ValueError("Unexpected NIT SONG070 archive")
+    with path.open("xb") as stream:
+        stream.write(blob)
+    print("NIT SONG070 F001", nit.SHA, flush=True)
+
+
 def lux_index():
     files = {}
     for group, count in (("emotion", 100), ("recitation", 324)):
@@ -114,7 +134,7 @@ def lux(root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", choices=("vocalset", "lux", "all"))
+    parser.add_argument("source", choices=("vocalset", "lux", "nitech", "all"))
     parser.add_argument("--out", type=Path, default=Path("data/raw"))
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -122,3 +142,5 @@ if __name__ == "__main__":
         vocalset(args.out)
     if args.source in ("lux", "all"):
         lux(args.out)
+    if args.source in ("nitech", "all"):
+        nitech(args.out)
