@@ -10,7 +10,7 @@ import torch
 from experiments.check_pitch import track
 from utvocal.dsp import SR
 from utvocal.inference import open_codec
-from utvocal import resampling
+from utvocal import analysis_v2 as ac, mixed, resampling
 from utvocal.phrase import PhraseRenderer
 from utvocal.runtime_v2 import V2Codec, V2Packet
 from utvocal.score import Note, Score
@@ -123,3 +123,44 @@ class RuntimeTests(unittest.TestCase):
         other = PhraseRenderer(bank, open_codec(self.path, mode="material"), cache)
         other.prepare(score)
         self.assertEqual(other.cache_hits, 0)
+        noisy = PhraseRenderer(bank, open_codec(self.path, mode="mixed"), cache)
+        prepared = noisy.prepare(score, flat=True)
+        self.assertEqual(noisy.cache_hits, 0)
+        self.assertEqual(len(noisy.render(prepared)), score.samples+phrase.lead)
+        fresh = PhraseRenderer(bank, open_codec(self.path, mode="mixed"), cache)
+        np.testing.assert_array_equal(noisy.render(prepared), fresh.render(fresh.prepare(score, flat=True)))
+        self.assertEqual(fresh.cache_hits, 1)
+
+    def test_mixed_is_offline_chunk_invariant_and_conserves_power(self):
+        from experiments.mixed_support import render
+        codec = open_codec(self.path, mode="mixed")
+        wave = self.samples+np.random.default_rng(4733).normal(0,.13,len(self.samples)).astype("float32")
+        packet = codec.encode(wave)
+        raw = self.codec.encode(wave)
+        # Both render paths keep the diffuse noise independent of the pitch edit.
+        self.assertGreater(packet.frames[:,ac.STRENGTH].mean(), raw.frames[:,ac.STRENGTH].mean()+.1)
+        self.assertTrue((packet.floor > 0).any())
+        t = np.pad(wave, (0,len(packet.frames)*240-len(wave)))
+        p, f = mixed.analyze(t, raw.frames, chunk=13)
+        np.testing.assert_allclose(p, packet.frames, atol=1e-5)
+        np.testing.assert_allclose(f, packet.floor, atol=1e-7)
+        tone, _, _ = codec.prepare(packet)
+        recovered = torch.exp(tone[0,:,mixed.BANDS]*10).numpy()+packet.floor
+        np.testing.assert_allclose(recovered, np.exp(p[:,mixed.BANDS]*10), atol=1e-7, rtol=2e-6)
+        path = self.root/"mixed.npz"
+        packet.save(path)
+        y = self.codec.decode(V2Packet.load(path))
+        np.testing.assert_array_equal(y, codec.decode(packet))
+        np.testing.assert_allclose(y, render(self.codec, wave, None, refined=True)["mix"], atol=1e-6)
+        self.assertFalse(np.array_equal(y, codec.decode(packet, seed=31)))
+        for value in (None, -f, f[:1], np.full_like(f,np.nan), np.ones_like(f)):
+            with self.assertRaises(ValueError):
+                dataclasses.replace(packet, floor=value).validate()
+        with self.assertRaises(ValueError):
+            dataclasses.replace(packet, mode="material").validate()
+        for x in (np.zeros(19,"float32"), np.zeros(SR//5,"float32"),
+                  np.random.default_rng(156).normal(0,.05,SR//2).astype("float32")):
+            a = codec.encode(x)
+            self.assertFalse(a.floor.any())
+            self.assertFalse(a.frames[:,ac.ACTIVE].any())
+            np.testing.assert_array_equal(codec.decode(a), self.codec.decode(self.codec.encode(x)))

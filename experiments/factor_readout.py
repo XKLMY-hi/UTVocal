@@ -43,8 +43,17 @@ def representations(codec, waves):
     h = model.analysis(torch.cat((f, torch.zeros_like(p[..., :ac.PITCH])), -1))
     count = h.size(1)//4*model.config.tokens_per_block
     only = model.pack(h.reshape(len(h), count, -1)).reshape_as(z)
-    return dict(explicit=pool(p[..., ac.PITCH:ac.PITCH+1]), envelope=pool(p[..., ac.ENV]),
-                controls=pool(p[..., :ac.PITCH]), Z=pool(z), Z_control_only=pool(sil), Z_masked_only=pool(only))
+    # Suppress pitch-dependent nearest-partial extrapolation below 500 Hz.
+    # Keep only a pooled central-band descriptor for this diagnostic, never
+    # discard those frequencies in the render path.
+    shape = p[..., ac.ENV][..., 3:27]
+    shape = shape-shape.mean(-1, keepdim=True)
+    center = shape[:,12:36].reshape(-1, shape.size(-1)).mean(0).cpu().double().numpy()
+    envelope = pool(p[..., ac.ENV])
+    return dict(explicit=pool(p[..., ac.PITCH:ac.PITCH+1]), envelope=envelope,
+                envelope_mean=envelope[:len(ac.KNOTS)], envelope_middle=center,
+                controls=pool(p[..., :ac.PITCH]),
+                Z=pool(z), Z_control_only=pool(sil), Z_masked_only=pool(only))
 
 
 def permuted(values, strata, rng):

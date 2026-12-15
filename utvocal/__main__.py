@@ -79,8 +79,8 @@ def main(argv=None):
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
-            cmd.add_argument("--mode", choices=("auto", "material"), default="auto",
-                             help="Material mode follows timing only, preserving unpitched sounds")
+            cmd.add_argument("--mode", choices=("auto", "mixed", "material"), default="auto",
+                             help="V2 mixed for noisy pitched voices, material for unpitched sounds")
             cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     for action in ("encode", "decode", "reconstruct"):
         cmd = sub.add_parser(action)
@@ -98,8 +98,8 @@ def main(argv=None):
             gain.add_argument("--gain-db", type=float, default=0., help="Output gain in dB")
             gain.add_argument("--gain-curve", type=Path, help="JSON array of dB gains at 200 Hz")
         if action != "decode":
-            cmd.add_argument("--mode", choices=("auto", "material"), default="auto",
-                             help="V2 material disables the harmonic carrier for nonperiodic sounds")
+            cmd.add_argument("--mode", choices=("auto", "mixed", "material"), default="auto",
+                             help="V2 mixed for noisy pitched voices, material for unpitched sounds")
             cmd.add_argument("--alias", help="Read this oto alias from a voicebank directory")
             cmd.add_argument("--note", help="Apply prefix.map for this note, e.g. D4")
             cmd.add_argument("--encoding", help="Text encoding for unmarked voicebank files")

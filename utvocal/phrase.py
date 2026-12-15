@@ -108,8 +108,7 @@ class PhraseRenderer:
             return self.sources[key]
         packet = self._packet(self.bank/key[0], key[1], key[2])
         if isinstance(self.codec, V2Codec):
-            p, z = self.codec.tensors(packet)
-            source = V2Source(packet.samples, p, self.codec.residual(p, z), self.codec.quadrature(packet))
+            source = V2Source(packet.samples, *self.codec.prepare(packet))
             self.sources[key] = source
             return source
         model, head, device = self.codec.model, self.codec.head, self.codec.device
