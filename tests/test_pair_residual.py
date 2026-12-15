@@ -1,7 +1,15 @@
 import copy
+import hashlib
+from types import SimpleNamespace
 import unittest
 
+import numpy as np
+
 from experiments.pair_residual import compare, matched, report
+from experiments.residual_probe import verify_recordings
+from utvocal import analysis_v2
+from utvocal.pretrain.corpus import BLOCK
+from utvocal.pretrain.sampling import Crop
 
 
 def example():
@@ -16,6 +24,20 @@ def example():
 
 
 class PairTests(unittest.TestCase):
+    def test_replay_includes_context_outside_crop(self):
+        x = np.random.default_rng(98).normal(0,.02,(12,BLOCK)).astype(np.float32)
+        features = analysis_v2.analyze(x.reshape(-1)).reshape(12,4,-1)
+        meta = dict(id="check",start=0,blocks=12,mode="auto",pcm_sha256=hashlib.sha256(x).hexdigest())
+        dataset = SimpleNamespace(items=[meta],pcm=x,frames=features)
+        crops = [Crop(0,4,4)]
+        verify_recordings(dataset,crops)
+        features[0,0,0] += 1.
+        with self.assertRaisesRegex(ValueError,"controls"):
+            verify_recordings(dataset,crops)
+        x[-1,-1] += .01
+        with self.assertRaisesRegex(ValueError,"PCM"):
+            verify_recordings(dataset,crops)
+
     def test_stratified_pairs(self):
         before = example()
         after = copy.deepcopy(before)

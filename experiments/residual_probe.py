@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from experiments.residual_balance import balance
-from utvocal.analysis_v2 import PITCH
+from utvocal.analysis_v2 import PITCH, analyze
 from utvocal.pretrain import features
 from utvocal.pretrain.sampling import Crop, Sampler
 from utvocal.provenance import sha256
@@ -33,6 +33,19 @@ def fixed_panel(panel, limit):
             row = panel.items[i]
             offset = int(rng.integers(0, row["blocks"]-panel.blocks+1))
             yield Crop(i, row["start"]+offset, panel.blocks)
+
+
+def verify_recordings(panel, crops):
+    """Replay every selected complete take. Does not attest unused training/test files."""
+    for idx in sorted({c.index for c in crops}):
+        row = panel.items[idx]
+        sl = slice(row["start"],row["start"]+row["blocks"])
+        wave = panel.pcm[sl].reshape(-1)
+        if hashlib.sha256(wave).hexdigest()!=row["pcm_sha256"]:
+            raise ValueError("Validation PCM changed for "+row["id"])
+        controls = analyze(wave,row["mode"])
+        if not np.allclose(controls,panel.frames[sl].reshape(controls.shape),rtol=1e-5,atol=2e-4):
+            raise ValueError("Validation controls changed for "+row["id"])
 
 
 def metrics(model, reference, residuals, original, tone, gate):
@@ -114,6 +127,8 @@ if __name__ == "__main__":
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--features", type=Path, required=True)
     parser.add_argument("--max-per-family", type=int, default=32)
+    parser.add_argument("--verify-recordings",action="store_true",
+                        help="Verify selected full recordings and replay controls instead of hashing unused files")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
     args = parser.parse_args()
@@ -121,11 +136,15 @@ if __name__ == "__main__":
             or args.max_per_family < 1):
         parser.error("Use a new report outside the dataset and a positive count")
     torch.set_num_threads(2)
-    store = features.load(args.data, args.features, full=True)
+    store = features.load(args.data, args.features, full=True,verify=not args.verify_recordings)
     panel = Sampler(*store, seed=7721, blocks=60, split="valid")
     crops = list(fixed_panel(panel, args.max_per_family))
+    if args.verify_recordings:
+        verify_recordings(panel,crops)
     report = dict(corpus=sha256(args.data/"corpus.json"), features=sha256(args.features/"features.json"),
-                  device=args.device, torch=str(torch.__version__), numpy=np.__version__, models={})
+                  device=args.device, torch=str(torch.__version__), numpy=np.__version__, models={},
+                  path="raw_residual_without_upper_share",
+                  verification="selected_recordings_and_replay" if args.verify_recordings else "full_store_sha256")
     for path in args.checkpoint:
         codec = V2Codec(path, args.device)
         if any(codec.provenance[k] != report[k] for k in ("corpus","features")):
