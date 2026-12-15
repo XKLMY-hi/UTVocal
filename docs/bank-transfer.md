@@ -1,0 +1,45 @@
+# 只用孤立元音，补全未录的 CV
+
+这个原型把[纯谱面生成](score-acoustic.md)和声库测量连接起来。先从同一个音阶或子库取 1 到 5 个日语孤立元音，保存校正量和来源指纹。随后可以关闭声库，按谱面生成。它校正韵腹音色，辅音、时序、自动音高和力度变化仍来自共享先验。原有的按别名取样路径保持独立。有采样时不自动切换，也没有把声库录音放进训练集。
+
+## 预处理与编辑
+
+[读入器](../utvocal/bank_timbre.py)首先找 VCV 的 `- あ` 一类别名，再找 CV 的 `あ`。只在指定后缀或音阶查找，音阶沿用 prefix.map 的回退规则。80 ms 窗中心需晚于先行发声点至少 60 ms，要求整窗周期强度 ≥0.85、音高极差 ≤100 音分、RMS ≥0.004 且与本段峰值 RMS 相差不超过 20 dB。按频谱稳定性、音高变化和周期强度选择一窗。共享同一录音只取一次。无法可靠估计音高的材质继续使用原有材质路径。
+
+[校正器](../utvocal/vowel_profile.py)用每个实测元音的四舍五入 MIDI 音高生成一个 400 ms 孤立元音作为参照，取拍点后 120 至 200 ms 的平均包络。测量与参照均在 125 至 6,400 Hz 的 32 个固定频点上减去自身均值。搜索单一频率伸缩 s 和谱对比度 g，让所有参考的绝对偏差尽量小。伸缩候选为 2 的 −0.48 到 0.96 次幂，指数步长 0.01。超范围时保持端点。每个候选的 g 来自带回归到 1 的最小二乘，正则项 0.005，限于 0.5 到 2.5。选择时加入 0.025 × |log₂ s| 的代价。s 只描述两套测量的频率轴差异，不能解释为生理声道长度。
+
+已匹配的包络残差平均后乘 0.6，得到全局偏移。已有元音用 80% 本元音残差和 20% 全局偏移。缺元音仅用全局偏移。沿时间用 7 帧三角窗平滑修正量。音量、频带、音高、周期性和时长保留原值。对照组固定 s 和 g 为 1，使用相同的残差处理。
+
+以下示例在仓库根目录运行，权重见[谱面先验](score-acoustic.md)。个人资料仅保存在本机，含来源录音指纹与可复用音色参数。它没有加密，勿随软件分发。输出文件需在声库外且尚未存在。
+
+~~~powershell
+$models = @("--timing","outputs/performance/attackV2/timing.json","--tuner","outputs/pitch/nit2/tuner.json")
+$acoustic = @("--frame","outputs/performance/frameA/acoustic.pt","--temporal","outputs/performance/temporalA/acoustic.pt")
+$codec = "outputs/v2/pilot23_200x64/best.pt"
+python -m utvocal profile voicebanks/MyBank outputs/local-profile.json @models @acoustic --vowels aiue
+python -m utvocal score-plan examples/sora.ust outputs/song-pitch.json @models
+python -m utvocal score-render examples/sora.ust outputs/song-metrics.json @models @acoustic --checkpoint $codec --pitch outputs/song-pitch.json --profile outputs/local-profile.json --expressions examples/sora.expression.json
+~~~
+
+- 多音阶库加 `--note G4` 或精确的 `--suffix _G4`。零散 WAV 先[生成索引](loose.md)，再加 `--sample-index 文件名`。
+- `--vowels aiue` 故意不取 /o/。省略则尝试全部五个元音。输入文件不足时报告跳过的元音。当前数值验证覆盖四个及五个参考。
+- 编辑 `cents_from_A4` 数组时，以 A4 为零、每半音 100 音分、每 5 ms 一个值。首帧中心相对谱面为 120 减去 lead 个采样点。传入曲线时直接使用该值，跳过自动音高预测。乐谱和模型摘要不匹配时拒绝使用。
+- 结果为 JSON 时只输出数值。将目标扩展名改成 `.wav` 才会生成 48 kHz 浮点音频，可加 `--peak-dbfs -1`。省略 `--profile` 只使用乐谱先验。此次实验没有发布音频。
+
+## 开发集
+
+[诊断代码](../experiments/bank_transfer.py)使用[本地评测素材](v2-corpus.md)中的[つくよみちゃんUTAU音源（CV.夢前黎）](https://tyc.rei-yumesaki.net/material/utau/)八层和 [Vocal: Chiaki（千亞紀 CHiAKi）](https://chiaki.ch/character/chiaki) 单音库一层。各层独立取 5 个孤立元音参考、20 个未给模型的 /k s n m/ 行查询。测量 225 条录音，查询共 180 次。四参考组对每次请求都完全移除同元音的孤立录音。合成器只获得参考资料和乐谱，真实 CV 仅作事后判分。
+
+每个音符时长 400 ms，前后留休止，按所在层的标称音高请求，手改音高不重新适配频谱。与匹配音阶、相同辅音行的五条真实 CV 录音做包络平均绝对距离比较。分数计最近一条是否对应请求元音，平局、无声、弱周期算失败。另比较同为 G4 的三个子库，以同一 CV 猜来源风格。仅测韵腹，不衡量辅音是否清楚。重复音阶和不同唱法不能当成独立歌手。
+
+| 输入 | 生成前控制帧 MAE dB | 生成后 MAE dB | 降八度 / 原调 / 升八度命中，各 180 | 原调风格命中 /60 |
+| --- | ---: | ---: | ---: | ---: |
+| 无个人参考 | 10.32 | 10.09 | 41 / 43 / 34 | 20 |
+| 4 个，偏移 | 9.18 | 8.99 | 36 / 37 / 24 | 23 |
+| 4 个，频率伸缩与偏移 | 5.15 | 5.44 | 150 / 149 / 116 | 22 |
+| 5 个，偏移 | 4.58 | 4.82 | 159 / 158 / 124 | 29 |
+| 5 个，频率伸缩与偏移 | 4.50 | 4.75 | 169 / 166 / 134 | 30 |
+
+每个条件的 1,440 个时域 F0 窗全数命中 ±50 音分。升八度丢失元音命中时，目标旋律没有一同偏移。改变来源则相反。固定目标谱面，单独换四个普通音阶的参考，四参考的控制帧包络波动从偏移法的 1.83 dB 增加到 2.57 dB，五参考从 3.65 增至 4.04 dB。频率伸缩提高了部分元音的准确度，但未消除对来源的依赖，风格命中依然低。两位音源的结果不足以证明普适性。
+
+锁定上述五个条件及三个移调值，用 /t h r/ 和 /g z b p/ 两组文件独立的 CV 查询做下一步复核。各组共用孤立元音，不能视为未见声库。

@@ -1,9 +1,12 @@
 import dataclasses
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
+import soundfile as sf
 import torch
 
 from experiments import check_acoustic as audit
@@ -15,6 +18,8 @@ from utvocal.expression import Expression
 from utvocal.provenance import sha256
 from utvocal.runtime_v2 import V2Codec
 from utvocal.score import Note, Score, score_key
+from utvocal import score_commands
+from utvocal.__main__ import main
 from utvocal.tuning import CHANNELS, Tuner
 from utvocal.v2 import EditableCodec, FORMAT, ModelConfig
 
@@ -136,6 +141,57 @@ class PerformanceTests(unittest.TestCase):
             self.assertEqual(stats["all"][key], sum(stats[k][key] for k in ("stable", "partial", "weak")))
         self.assertEqual(stats["all"]["missed"], stats["all"]["total"])
         self.assertGreater(stats["partial"]["total"], 0)
+
+    def test_edited_score_curve_bypasses_the_tuner_and_is_bound_to_the_score(self):
+        s = self.voice
+        state = score_commands.settings(self.score, s.timing, s.tuner, s.proof["timing"], s.proof["tuner"])
+        paired = type("Paired", (), dict(proof=s.proof, timing=s.timing, tuner=s.tuner,
+                                         predict=s.prior.predict))()
+        state["cents_from_A4"] = (self.pred.plan.pitch+100).tolist()
+        with patch.object(Tuner, "predict", side_effect=AssertionError("Do not retune hand edits")):
+            pred = score_commands.with_settings(paired, self.score, state)
+        np.testing.assert_array_equal(pred.plan.pitch, self.pred.plan.pitch+100)
+        np.testing.assert_array_equal(pred.controls[:, :ac.PITCH], self.pred.controls[:, :ac.PITCH])
+        for invalid in [dict(lead=1), dict(tuner=None), dict(cents_from_A4=state["cents_from_A4"][:-1]),
+                        dict(score_sha256="x"), dict(cents_from_A4=[True]*len(pred.plan.pitch))]:
+            with self.assertRaises(ValueError):
+                score_commands.with_settings(paired, self.score, dict(state, **invalid))
+
+    def test_loose_vowels_to_score_report_without_reading_target_recordings(self):
+        root = self.timing.parent
+        bank = root/"bank"
+        bank.mkdir()
+        x = np.arange(SR//2)/SR
+        for name, f in [("a", 440.), ("i", 392.)]:
+            sf.write(bank/(name+".wav"), .12*np.sin(2*np.pi*f*x), SR)
+        state = torch.load(self.acoustic, map_location="cpu", weights_only=True)
+        state["config"]["dilations"] = [1]
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(2217)
+            state["network"] = am.AcousticModel(**state["config"]).state_dict()
+        t = root/"temporal.pt"
+        torch.save(state, t)
+        index = root/"index.json"
+        profile = root/"profile.json"
+        score = root/"solo.ust"
+        score.write_text("[#SETTING]\nTempo=120\n[#0000]\nLyric=か\nNoteNum=57\nLength=480\n"
+                         "[#0001]\nLyric=そ\nNoteNum=60\nLength=480\n[#TRACKEND]\n", encoding="utf8")
+        curve = root/"pitch.json"
+        summary = root/"summary.json"
+        prior = ["--timing", str(self.timing), "--tuner", str(self.pitch)]
+        models = [*prior, "--frame", str(self.acoustic), "--temporal", str(t)]
+        with patch("builtins.print"):
+            main(["loose", str(bank), str(index), "--japanese"])
+            main(["profile", str(bank), str(profile), "--sample-index", str(index), *models])
+            main(["score-plan", str(score), str(curve), *prior])
+            with patch("utvocal.bank_timbre.read_entry", side_effect=AssertionError("No bank at render time")):
+                main(["score-render", str(score), str(summary), "--checkpoint", str(root/"v2.pt"),
+                      "--pitch", str(curve), "--profile", str(profile), *models])
+        report = json.loads(summary.read_text())
+        self.assertEqual(report["profile"], sha256(profile))
+        self.assertEqual(report["samples"], SR+1920)
+        self.assertGreater(report["rms"], 0.)
+        self.assertEqual(len(list(root.glob("*.wav"))), 0)
 
     def test_pitch_window_boundaries(self):
         note = art.Mora(0, 4*SR, 57, "", "a")

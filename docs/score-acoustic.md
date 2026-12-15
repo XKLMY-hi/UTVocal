@@ -36,3 +36,37 @@
 - MLP 为 `8a4d4fce5c10f27ca38405a347b042797dc2e550061876d9c1d9edb58009e4f1`。
 - 时间卷积为 `ec76a778b2e066bec172653b77076254b915464113e68cfa53d5374651ecb539`。
 - V2.1 试验解码器为 `9f5fe35b250903719d99bde9b29b8ff061d884219b6ccfa73e6c985af143b08c`。
+
+## 留出歌曲
+
+使用提交 `8494bae` 中的冻结选择。对 020、022、023、030、045、063 六首歌，合成后重测的综合误差全部低于均值基线。020 依然最难，误差 1.052。均值基线为 1.127。
+
+| 测试集方法 | 综合误差 ↓ | 元音 MAE dB ↓ | 固定模板 /702 | 分音区模板 /702 |
+| --- | ---: | ---: | ---: | ---: |
+| 真实录音 | 0 | 0 | 659 | 667 |
+| 均值，控制帧 | 0.8493 | 3.375 | 678 | 682 |
+| MLP，控制帧 | 0.6770 | 2.644 | 649 | 678 |
+| 时间卷积，控制帧 | 0.6840 | 2.652 | 656 | 676 |
+| 合并修正，控制帧 | 0.6677 | 2.702 | 658 | 681 |
+| 均值，合成后重测 | 0.8206 | 3.637 | 671 | 681 |
+| 合并修正，合成后重测 | 0.6927 | 3.117 | 650 | 680 |
+
+合成后重测，能量误差从 8.80 降至 6.63 dB，包络从 4.34 降至 3.94 dB，频带从 7.83 降至 6.83 dB，周期强度从 0.120 降至 0.108。固定模板下生成波形的 52 处元音错误中，25 处为 /i/ 被判成 /e/，改用分音区模板后这 25 处都判为 /i/。两种模板下均有 9 处拒判。高音区 123 窗，分音区模板对原唱只命中 93，合成后却命中 122，说明分类得分还会受到个体变化幅度的影响。
+
+时域测得全部 25,813 窗内命中 24,955 个，852 个未测出 F0，2 个八度错误。连续稳定窗命中 22,279/22,591，失败的 312 窗都未测出 F0。真实录音全程较弱的窗口仍命中 1,098/1,563，存在过度持续发声。这里比较的是指定曲线与独立重测结果。曲线和原唱具体演唱处理的差异另见[音高实验](tuning-pilot.md)。
+
+## 复现
+
+先按[起音](articulation.md)、[音高](tuning-pilot.md)和[编解码](pretrain.md)说明准备分析帧与模型。下列命令使用新目录名，最后三条需在冻结选择后单独执行。V2.1 数值研究使用 `recipes/pilot23_200x64.json`。
+
+~~~powershell
+$prior = @("--data","data/performance23","--timing","outputs/performance/attackV2/timing.json","--tuner","outputs/pitch/nit2/tuner.json")
+python experiments/train_acoustic.py @prior --framewise --out outputs/performance/frameA
+python experiments/train_acoustic.py @prior --out outputs/performance/temporalA
+$pair = @("--frame","outputs/performance/frameA/acoustic.pt","--temporal","outputs/performance/temporalA/acoustic.pt","--checkpoint","outputs/v2/pilot23_200x64/best.pt")
+python experiments/acoustic_diagnostics.py @prior @pair --split valid --render typical frame temporal guard sharp --out outputs/performance/valid-score.json
+python experiments/acoustic_diagnostics.py @prior @pair --split valid --arms guard sharp --render guard sharp --textures zero --out outputs/performance/valid-zero.json
+python experiments/train_acoustic.py @prior --frozen outputs/performance/frameA/acoustic.pt --out outputs/performance/frameTest
+python experiments/train_acoustic.py @prior --frozen outputs/performance/temporalA/acoustic.pt --out outputs/performance/temporalTest
+python experiments/acoustic_diagnostics.py @prior @pair --split test --arms typical frame temporal sharp --render typical sharp --out outputs/performance/test-score.json
+~~~
