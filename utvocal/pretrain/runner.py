@@ -10,7 +10,7 @@ import time
 import numpy as np
 import torch
 
-from .. import analysis_v2, dsp, harmonics, v2
+from .. import analysis_v2, dsp, harmonics, resampling, v2
 from ..provenance import sha256
 from . import corpus, features, objective, sampling
 
@@ -61,7 +61,7 @@ class Recipe:
 
 def fingerprint():
     return {module.__name__: sha256(Path(module.__file__)) for module in
-            (analysis_v2, dsp, harmonics, v2, corpus, features, objective, sampling)} | {
+            (analysis_v2, dsp, harmonics, resampling, v2, corpus, features, objective, sampling)} | {
                 "runner": sha256(Path(__file__))}
 
 
@@ -155,6 +155,8 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
     if cfg.precision == "bf16" and (device.type != "cuda" or not torch.cuda.is_bf16_supported(including_emulation=False)):
         raise ValueError("This recipe requires CUDA with native BF16 support")
     dataset = features.load(data, controls, full=cfg.purpose=="pretrain")
+    if cfg.purpose == "pretrain" and dataset[0].get("resampler") != resampling.VERSION:
+        raise ValueError("Rebuild the corpus with the current anti-alias filter before pretraining")
     if cfg.purpose != "smoke" and dataset[0]["synthetic_only"]:
         raise ValueError("Only smoke runs may use generated fixtures alone")
     train = sampling.Sampler(*dataset, seed=cfg.seed, blocks=cfg.blocks, split="train")
@@ -164,7 +166,8 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
     criterion = objective.Objective().to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, betas=(.9, .98), weight_decay=.01)
     provenance = dict(corpus=sha256(data/"corpus.json"), features=sha256(controls/"features.json"),
-                      releases=dataset[0]["releases"], recipe=asdict(cfg), code=fingerprint())
+                      releases=dataset[0]["releases"], resampler=dataset[0].get("resampler"),
+                      recipe=asdict(cfg), code=fingerprint())
     env = dict(device=str(device), torch=str(torch.__version__), numpy=np.__version__,
                threads=torch.get_num_threads(), gpu=torch.cuda.get_device_name(device) if device.type=="cuda" else None)
     start, history, best = 0, [], math.inf

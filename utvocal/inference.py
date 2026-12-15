@@ -7,6 +7,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 import torch
 
+from . import resampling
 from .codec import Pilot, analyze
 from .dsp import HOP, SR, expand
 from .harmonics import FORMAT as HEAD_FORMAT, HarmonicHead
@@ -53,12 +54,16 @@ class Packet:
         return packet
 
 
-def load_audio(path: Path, *, start=0, stop=None):
+def load_audio(path: Path, *, start=0, stop=None, resampler=None):
     """Crop at the recording's native sample rate before downmixing and resampling."""
     x, sr = sf.read(path, start=start, stop=stop, dtype="float32", always_2d=True)
     if not len(x) or not np.isfinite(x).all():
         raise ValueError("Input is empty or contains invalid samples")
     x = x.mean(axis=1)
+    if resampler == resampling.VERSION:
+        return resampling.to_48k(x, sr)
+    if resampler is not None:
+        raise ValueError("Unknown audio import filter")
     if sr != SR:
         x = resample_poly(x, SR, sr)
     return x
@@ -79,6 +84,7 @@ def control_curve(value, packet, device, name, low, high):
 class LocalCodec:
     packet_type = Packet
     cache_tag = "v1"
+    resampler = None
 
     def __init__(self, checkpoint: Path, device="cpu", *, pitch_head: Path | None = None,
                  lock_phase=True, _state=None):

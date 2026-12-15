@@ -40,7 +40,9 @@ def score_command(args, parser):
     from .phrase import PhraseRenderer
 
     torch.set_num_threads(4)
-    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head)
+    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head, mode=args.mode)
+    if args.mode == "material" and args.pitch:
+        parser.error("Unpitched material preserves its resonances. Omit --pitch or use --mode auto.")
     renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
     phrase = renderer.prepare(score, flat=args.flat)
     pitch = curve(args.pitch, None, parser)
@@ -77,6 +79,8 @@ def main(argv=None):
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
+            cmd.add_argument("--mode", choices=("auto", "material"), default="auto",
+                             help="Material mode follows timing only, preserving unpitched sounds")
             cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     for action in ("encode", "decode", "reconstruct"):
         cmd = sub.add_parser(action)
@@ -143,12 +147,12 @@ def main(argv=None):
             except ValueError as exc:
                 parser.error(str(exc))
             samples = load_audio(args.source / entry["wav"], start=entry["start_sample"],
-                                 stop=entry["end_sample"])
+                                 stop=entry["end_sample"], resampler=codec.resampler)
             print(entry["wav"], entry["alias"], entry["start_sample"], entry["end_sample"])
         else:
             if args.note or args.encoding or args.source.is_dir():
                 parser.error("Use --alias to read from a voicebank directory")
-            samples = load_audio(args.source)
+            samples = load_audio(args.source, resampler=codec.resampler)
     if args.action != "decode":
         packet = codec.encode(samples)
     if args.action == "encode":

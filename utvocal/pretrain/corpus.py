@@ -8,9 +8,9 @@ import re
 from zipfile import ZipFile
 
 import numpy as np
-from scipy.signal import resample_poly
 import soundfile as sf
 
+from .. import resampling
 from ..dsp import HOP, SR
 from ..provenance import sha256
 from .materials import FAMILIES, generate
@@ -98,9 +98,7 @@ def recordings(root, releases, exclusions):
 
 
 def convert(signal, rate):
-    # Use a steep low-pass. The effective bandwidth of 44.1 kHz inputs remains limited.
-    if rate != SR:
-        signal = resample_poly(signal, SR, rate, window=("kaiser", 10.0))
+    signal = resampling.to_48k(signal, rate)
     count = (len(signal)//BLOCK)*BLOCK
     signal = signal[:count]
     if not np.isfinite(signal).all():
@@ -139,6 +137,8 @@ def validate(manifest, *, full=False):
         raise ValueError("Unexpected corpus sources or missing attribution")
     if full and manifest["synthetic_only"]:
         raise ValueError("Official training expects the full corpus")
+    if manifest.get("resampler") not in (None, resampling.VERSION):
+        raise ValueError("Unknown corpus resampler")
     if "lux" in allowed and manifest["releases"]["lux"] != LUX_INDEX:
         raise ValueError("Lux manifest changed")
     if "vocalset" in allowed and manifest["releases"]["vocalset"] != VOCALSET_SHA:
@@ -215,6 +215,7 @@ def prepare(root, out, *, synthetic_only=False, takes=64):
                 print(len(data), "records", round(blocks*BLOCK/SR/3600, 2), "hours", flush=True)
     meta = dict(format=FORMAT, rate=SR, stride=BLOCK, synthetic_only=synthetic_only, takes=takes,
                 blocks=blocks, releases=releases, credits={k:CREDITS[k] for k in releases},
+                resampler=resampling.VERSION,
                 processing="Mono, 48 kHz resample, 20 ms crop, peak gain, split by source before windowing",
                 pcm_sha256=sha256(path), exclusions=exclusions, items=data)
     validate(meta)

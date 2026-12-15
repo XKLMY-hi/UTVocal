@@ -6,6 +6,7 @@ import numpy as np
 import torch
 
 from . import analysis_v2 as ac
+from . import resampling
 from .dsp import HOP, expand
 from .inference import STRIDE, control_curve
 from .provenance import sha256
@@ -70,10 +71,15 @@ class V2Codec:
         if state.get("format") != FORMAT:
             raise ValueError("Expected V2 best.pt or last.pt inference weights")
         self.provenance = state["provenance"]
+        self.resampler = self.provenance.get("resampler")
+        if self.resampler not in (None, resampling.VERSION):
+            raise ValueError("Unsupported training resampler")
         self.step = state["step"]
         self.device = torch.device(device)
         self.mode = mode
         self.cache_tag = f"{ac.VERSION}:{mode}"
+        if self.resampler:
+            self.cache_tag += ":"+self.resampler
         with torch.random.fork_rng(devices=[]):
             self.model = EditableCodec(ModelConfig(**self.provenance["recipe"]["model"]))
         self.model.load_state_dict(state["model"])

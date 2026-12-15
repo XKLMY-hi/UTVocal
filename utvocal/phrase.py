@@ -95,7 +95,7 @@ class PhraseRenderer:
                     raise ValueError("Wrong analysis mode in cached packet")
                 self.cache_hits += 1
                 return packet
-        packet = self.codec.encode(load_audio(path, start=start, stop=end))
+        packet = self.codec.encode(load_audio(path, start=start, stop=end, resampler=self.codec.resampler))
         if self.cache:
             packet.save(dest)
         return packet

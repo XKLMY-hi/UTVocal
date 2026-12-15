@@ -109,7 +109,8 @@ def evaluate(renderer, profile, plain=None):
             alias = f"- {syllable}{suffix}"
             entry = resolve_entry(renderer.report, alias)
             path = renderer.bank/entry["wav"]
-            raw = load_audio(path, start=entry["start_sample"], stop=entry["end_sample"])
+            raw = load_audio(path, start=entry["start_sample"], stop=entry["end_sample"],
+                             resampler=renderer.codec.resampler)
             pre = round(entry["preutterance_ms"]*SR/1000)
             native = len(raw)-pre
             if native*min(profile["length_ratios"]) < SR//20:
