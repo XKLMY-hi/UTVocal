@@ -86,6 +86,8 @@ $common = @('--device','cuda','--data','data/multi','--wave-weight','3','--lr','
 
 ## 音高编辑检查未通过
 
+本节记录基础模型的问题。后续[谐波分支的干预实验](pitch-control.md)保留了基础模型，并单独验证了可编辑解码。
+
 ~~~powershell
 & $py experiments/check_pitch.py data/multi/vocal_holdout.wav data/multi/vocal_blind.wav --checkpoint $ckpt --out outputs/pitch-test
 ~~~

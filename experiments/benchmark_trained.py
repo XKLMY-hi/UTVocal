@@ -12,12 +12,14 @@ import torch
 
 from utvocal.dsp import SR
 from utvocal.inference import LocalCodec, load_audio
+from utvocal.provenance import sha256
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("--checkpoint", required=True, type=Path)
+    parser.add_argument("--pitch-head", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--threads", type=int, default=4)
@@ -25,10 +27,12 @@ def main():
     if min(args.runs, args.threads) <= 0:
         parser.error("Use positive runs and thread count")
     torch.set_num_threads(args.threads)
-    codec = LocalCodec(args.checkpoint, args.device)
+    codec = LocalCodec(args.checkpoint, args.device, pitch_head=args.pitch_head)
     x = load_audio(args.source)
     print(args.device, torch.__version__, args.threads, "threads", len(x)/SR, "seconds",
           "checkpoint", codec.checkpoint)
+    if args.pitch_head:
+        print("head", sha256(args.pitch_head), "phase lock", codec.lock_phase)
     times = []
     for i in range(args.runs + 5):
         # Both API methods return CPU arrays and synchronize before returning.

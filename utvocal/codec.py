@@ -54,15 +54,19 @@ class Pilot(DecoderProbe):
         h = self.encode_frames(inputs)
         return self.pack(h.reshape(h.size(0), -1, 384))
 
-    def decode(self, z, controls, periodic, noise):
+    def components(self, z, controls, periodic, noise):
+        """Return unscaled free, periodic and stochastic spectra for ablations."""
         b, n, _ = controls.shape
         latent = self.unpack(z).reshape(b, n, 32)
         h = self.blocks(self.stem(torch.cat((latent, controls), -1)))
         hr, hi, fr, fi, ng = self.head(h).chunk(5, -1)
         # Gate the harmonic source only. The other paths can operate with no F0.
-        spec = (torch.complex(fr, fi) + torch.complex(hr, hi) * periodic
-                + F.softplus(ng - 4) * noise) * self.scale
-        return self.synthesize(spec)
+        return (torch.complex(fr, fi), torch.complex(hr, hi) * periodic,
+                F.softplus(ng - 4) * noise)
+
+    def decode(self, z, controls, periodic, noise):
+        free, tone, texture = self.components(z, controls, periodic, noise)
+        return self.synthesize((free + tone + texture) * self.scale)
 
     @staticmethod
     def controls(params):

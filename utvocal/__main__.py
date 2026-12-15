@@ -1,6 +1,16 @@
 """Local codec command line. Run python -m utvocal --help."""
 import argparse
+import json
 from pathlib import Path
+
+
+def curve(path, scalar, parser):
+    if path is None:
+        return scalar
+    values = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(values, list) or any(type(x) not in (int, float) for x in values):
+        parser.error("Expected a JSON array of numbers")
+    return values
 
 
 def main(argv=None):
@@ -18,6 +28,13 @@ def main(argv=None):
         cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
         if action != "encode":
             cmd.add_argument("--seed", type=int, default=421)
+            cmd.add_argument("--pitch-head", type=Path, help="Optional trained voiced-band decoder")
+            shifts = cmd.add_mutually_exclusive_group()
+            shifts.add_argument("--shift-cents", type=float, default=0.)
+            shifts.add_argument("--curve", type=Path, help="JSON array of cents offsets at 200 Hz")
+            gain = cmd.add_mutually_exclusive_group()
+            gain.add_argument("--gain-db", type=float, default=0., help="Output gain in dB")
+            gain.add_argument("--gain-curve", type=Path, help="JSON array of dB gains at 200 Hz")
         if action != "decode":
             cmd.add_argument("--alias", help="Read this oto alias from a voicebank directory")
             cmd.add_argument("--note", help="Apply prefix.map for this note, e.g. D4")
@@ -27,7 +44,6 @@ def main(argv=None):
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
     if args.action == "scan":
-        import json
         from .voicebank import scan as inventory
         if dst.suffix.lower() != ".json" or dst.resolve().is_relative_to(args.source.resolve()):
             parser.error("Write a .json report outside the source directory")
@@ -66,13 +82,15 @@ def main(argv=None):
             if args.note or args.encoding or args.source.is_dir():
                 parser.error("Use --alias to read from a voicebank directory")
             samples = load_audio(args.source)
-    codec = LocalCodec(args.checkpoint, args.device)
+    codec = LocalCodec(args.checkpoint, args.device, pitch_head=getattr(args, "pitch_head", None))
     if args.action != "decode":
         packet = codec.encode(samples)
     if args.action == "encode":
         packet.save(dst)
     else:
-        y = codec.decode(packet, args.seed)
+        shift = curve(args.curve, args.shift_cents, parser)
+        gain = curve(args.gain_curve, args.gain_db, parser)
+        y = codec.decode(packet, args.seed, shift_cents=shift, gain_db=gain)
         dst.parent.mkdir(parents=True, exist_ok=True)
         # Floating point preserves peaks in research exports without hard clipping.
         with dst.open("xb") as f:

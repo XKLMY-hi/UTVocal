@@ -9,6 +9,7 @@ import torch
 
 from .codec import Pilot, analyze
 from .dsp import HOP, SR, expand
+from .harmonics import FORMAT as HEAD_FORMAT, HarmonicHead
 from .provenance import sha256
 
 
@@ -63,8 +64,22 @@ def load_audio(path: Path, *, start=0, stop=None):
     return x
 
 
+def control_curve(value, packet, device, name, low, high):
+    """Accept actual (unpadded) frame counts. Replicate the final value through padding."""
+    values = np.asarray(value, dtype=np.float32)
+    count = (packet.samples + HOP-1)//HOP
+    if (values.shape not in ((), (count,)) or not np.isfinite(values).all()
+            or np.any((values < low) | (values > high))):
+        raise ValueError(f"{name}: expected a scalar or {count} values in [{low}, {high}]")
+    if values.ndim:
+        values = np.pad(values, (0, len(packet.frames)-count), mode="edge")
+    return torch.tensor(values, device=device).view(1, -1, 1)
+
+
 class LocalCodec:
-    def __init__(self, checkpoint: Path, device="cpu"):
+    def __init__(self, checkpoint: Path, device="cpu", *, pitch_head: Path | None = None,
+                 lock_phase=True):
+        self.lock_phase = lock_phase
         self.device = torch.device(device)
         self.checkpoint = sha256(checkpoint)
         state = torch.load(checkpoint, map_location="cpu", weights_only=True)
@@ -75,6 +90,15 @@ class LocalCodec:
             self.model = Pilot()
         self.model.load_state_dict(state["model"])
         self.model.to(self.device).eval()
+        self.head = None
+        if pitch_head is not None:
+            head = torch.load(pitch_head, map_location="cpu", weights_only=True)
+            if head.get("format") != HEAD_FORMAT or head.get("parent") != self.checkpoint:
+                raise ValueError("Incompatible pitch head or parent checkpoint")
+            with torch.random.fork_rng(devices=[]):
+                self.head = HarmonicHead()
+            self.head.load_state_dict(head["model"])
+            self.head.to(self.device).eval()
 
     @torch.inference_mode()
     def encode(self, samples: np.ndarray):
@@ -90,19 +114,33 @@ class LocalCodec:
         return packet
 
     @torch.inference_mode()
-    def decode(self, packet: Packet, seed=421, *, silence_guard=True):
+    def decode(self, packet: Packet, seed=421, *, silence_guard=True, shift_cents=0., gain_db=0.):
+        """Offsets in cents and output gain in dB, scalar or sampled every 5 ms."""
         packet.validate()
         if packet.checkpoint != self.checkpoint:
             raise ValueError("Packet and checkpoint do not match")
         params = torch.tensor(packet.frames, device=self.device)[None]
         z = torch.tensor(packet.z, device=self.device)[None]
         rng = torch.Generator(device=self.device).manual_seed(seed)
-        audio = self.model.decode(z, self.model.controls(params), *self.model.sources(params, rng))
+        delta = control_curve(shift_cents, packet, self.device, "Pitch (cents)", -1200, 1200)
+        gain = control_curve(gain_db, packet, self.device, "Gain (dB)", -120, 24)
+        if self.head is None and np.any(shift_cents):
+            raise ValueError("Pitch edits require a pitch head")
+        inputs = z, self.model.controls(params), *self.model.sources(params, rng)
+        if self.head is None:
+            audio = self.model.decode(*inputs)
+        else:
+            spec = sum(self.model.components(*inputs)) * self.model.scale
+            audio = self.head.render(self.model, spec, params, delta, lock_phase=self.lock_phase)
         if silence_guard:
             # Suppress noise in digital rests, not in unpitched consonants.
             rms = torch.exp(5 * params[..., :1])
             gate = ((rms - 1e-5) / 9e-5).clamp(0, 1)
             audio *= expand(gate, audio.size(-1)).squeeze(-1)
+        if np.any(gain_db):
+            if gain.size(1) > 1:
+                gain = expand(gain, audio.size(-1))
+            audio *= torch.pow(10., gain.squeeze(-1) / 20)
         out = audio[0, :packet.samples].cpu().numpy()
         if not np.isfinite(out).all():
             raise ValueError("Nonfinite output")
