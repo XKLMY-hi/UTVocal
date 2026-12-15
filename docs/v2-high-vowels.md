@@ -61,3 +61,42 @@ python experiments/raised_vowels.py @common --rules point all higher --shifts 7 
 python experiments/natural_high.py --data data/v22_corpus --features data/v22_features --out outputs/check/natural.json
 python experiments/natural_high.py --data data/v22_corpus --features data/v22_features --additional-styles --out outputs/check/natural-styles.json
 ~~~
+
+## 从高音的谐波反推原包络
+
+在[仅给四个孤立元音的实验](bank-transfer.md)中，即使 1,440/1,440 个时域音高窗全部正确，升八度仍会使五选一从 149/180 降到 116/180。为分开音色估计和振荡器造成的损失，[分步实验](../experiments/bank_grid.py)另做了两个几何对照。
+
+1. 先拿真实 CV 韵腹的 32 点包络，按指定 F0 的整数倍取样，再线性插回 32 点。原唱与自身比较，从 180 降到 169，丢失 7 个 /u/、4 个 /i/。
+2. 四参考的预测包络在控制帧上命中 157 个。做同样的几何取样后剩下 129 个，实际渲染后 116 个。五参考对应 172、148、134 个。几何模拟只取所测 80 ms 内的平均目标音高和平均包络。实际合成还包括逐帧变化、带间能量修正、噪声、交越和独立重测，不能把差额全归给任一因素。
+
+[可选投影](../utvocal/high_grid.py)只改变可用分音的对数振幅。令 e 为已预测的 32 点形状，P 从频点插值到谐波，A 从谐波线性插回频点。求一个修正量 d，使加权重建误差平方和 ‖A(Pe + d) − e‖² 加上 ‖d‖² 最小。4.2 kHz 以下权重为 1，随后线性递减，5.4 kHz 以上为 0。修正矩阵只由已知网格决定。400 至 1,200 Hz 每 5 Hz 预计算一次，渲染时线性插值。修正限制在 ±9 dB，410 到 570 Hz 平滑进入，1,120 到 1,200 Hz 平滑退出。最终音高、相位和残差保持不变。联合方法在对数域各取一半投影和单元功率积分结果。
+
+| 参考与方法 | 原调 /180 | 升 4 半音 | 升 7 半音 | 升 12 半音 | 升八度 MAE dB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 缺一个，原始 | 149 | 148 | 141 | 116 | 6.15 |
+| 缺一个，投影 | 149 | 149 | 148 | 134 | 5.93 |
+| 缺一个，联合 | 149 | 148 | 144 | 126 | 5.97 |
+| 五个，原始 | 166 | 159 | 156 | 134 | 5.55 |
+| 五个，投影 | 167 | 166 | 166 | 151 | 5.32 |
+| 五个，联合 | 167 | 161 | 159 | 140 | 5.40 |
+
+这里是 /k s n m/ 开发组。四参考投影在升八度时修回 20 个，同时损失 2 个。音高命中不变。另把同一投影用于已有采样的整段移调，升八度时单音从 67 到 72/107，连续音从 131 到 144/160。升 7 个半音时单音从 88 到 93，连续音从 146 到 149，但连续音漂移中位数从 2.48 增到 2.67 dB。
+
+对真实高音分解和弦和音阶做相同检查，结果有差异。
+
+| 方法 | 90 组真实高音 MAE dB | 第一二谐波相对强度 MAE dB | 元音 /90 | 歌手 /90 | 另 70 组唱法 MAE dB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 原始 | 5.352 | 9.254 | 44 | 21 | 4.792 |
+| 投影 | 5.669 | 10.943 | 51 | 24 | 4.955 |
+| 联合 | 4.959 | 8.778 | 53 | 24 | 4.519 |
+| 单元功率积分 | 4.371 | 6.987 | 54 | 33 | 4.158 |
+
+投影保留更多低音区的元音特征，偏离自然高音时的谐波强度。这些结果不支持全局替换。V2 的 `render` 和 `score-render` 可加 `--high-grid project` 或 `--high-grid joint`，默认 `point`。仅适用于带音高的声音，开启时无需重建声库缓存。它与 `--retune-upper` 的高频谐波移调分开工作。
+
+~~~powershell
+python experiments/raised_vowels.py @common --rules point all project tight joint gentle --shifts 7 12 --threads 1 --out outputs/check/projection.json
+# 先完成孤立元音实验，沿用其 $models、$acoustic、$codec 和 ksnm 基线。
+$study = @("--tyc","data/tyc","--cv","data/eval-chiaki/ChiakiCV_tandoku","--checkpoint",$codec,"--baseline","outputs/performance/transfer-ksnm.json")
+python experiments/bank_grid.py @models @acoustic @study --out outputs/check/grid-octave.json
+python experiments/bank_grid.py @models @acoustic @study --rules point project joint --shifts 0 400 700 --out outputs/check/grid-lower.json
+~~~

@@ -137,6 +137,8 @@ class Gesture:
             return carrier.profile(p,hz)
         # Positive values move spectral resonances upward. Harmonic spacing is fixed.
         stretch = torch.exp2(self.col(GENDER)*(.13))
+        if hasattr(carrier, "profile_stretched"):
+            return carrier.profile_stretched(p,hz,stretch)
         return interpolate(p[...,ac.ENV]*5,carrier.knots,hz*carrier.orders/stretch)
 
     def weights(self,w,hz,orders):

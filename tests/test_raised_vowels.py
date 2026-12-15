@@ -7,6 +7,8 @@ import torch
 from experiments.natural_high import amplitudes,select,WINDOW
 from experiments.raised_vowels import summarize
 from experiments.sparse_carrier import SparseCarrier
+from utvocal import high_grid as hp
+from experiments.bank_grid import sampled
 from utvocal import analysis_v2 as ac
 from utvocal.dsp import SR,HOP
 
@@ -20,7 +22,8 @@ class HighVowels(unittest.TestCase):
         p[...,ac.ENV] *= -1.5
         hz = torch.linspace(100.,1200.,24)[None,:,None].expand(2,-1,-1)
         initial = carrier.profile(p,hz)
-        for rule in ("peak","cap","support","power","half","full","higher","all"):
+        for rule in ("peak","cap","support","power","half","full","higher","all",
+                     "project","tight","light","joint","gentle"):
             carrier.rule = rule
             changed = carrier.profile(p,hz)
             keep = hz.squeeze(-1)<=410.
@@ -33,6 +36,53 @@ class HighVowels(unittest.TestCase):
         carrier.rule = "unrecognized"
         with self.assertRaises(ValueError):
             carrier.profile(p,hz)
+
+    def test_projected_grid_respects_offset_and_normal_equations(self):
+        x = np.array(ac.KNOTS)
+        rng = np.random.default_rng(5143)
+        y = rng.normal(size=len(x))
+        for f0 in (400., 518.5, 645., 910., 1200.):
+            grid = f0*np.arange(1, hp.COUNT+1)
+            point = hp.interpolation(x, grid) @ y
+            restore = hp.interpolation(grid, x)
+            d = hp.correction(f0, 1.)
+            np.testing.assert_allclose(d@np.ones(len(x)), 0., atol=1.e-12)
+            weights = np.clip((5400.-x)/1200., 0., 1.)
+            e = restore@point-y
+            shift = d@y
+            after = e+restore@shift
+            np.testing.assert_allclose(restore.T@(weights*after)+shift, 0., atol=1.e-12)
+            self.assertLess(np.sum(weights*after**2)+shift@shift, np.sum(weights*e**2))
+            ideal = restore@point
+            np.testing.assert_allclose(sampled(y, f0), ideal-ideal.mean(), atol=1.e-10)
+        with self.assertRaises(ValueError):
+            hp.correction(80., 1.)
+        with self.assertRaises(ValueError):
+            hp.correction(640., 0.)
+
+    def test_lookup_boundaries_and_upper_limit(self):
+        carrier = SparseCarrier(True)
+        hz = torch.tensor([400., 410., 710., 710.001, 1200., 1300.])[None,:,None]
+        p = torch.zeros((1,hz.shape[1],ac.CHANNELS))
+        p[...,ac.ENV] = torch.arange(32).float().sin()-.99
+        initial = carrier.profile(p,hz)
+        carrier.rule = "project"
+        q = carrier.profile(p,hz)
+        self.assertTrue(torch.equal(initial[:,:2], q[:,:2]))
+        self.assertTrue(torch.equal(initial[:,4:], q[:,4:]))
+        self.assertLess(float(torch.max(abs(q[:,2]-q[:,3]))), .002)
+        self.assertLessEqual(float(torch.max(abs(initial-q))), 9*math.log(10)/20+1.e-5)
+
+    def test_long_note_projection_matches_short_chunks(self):
+        torch.set_num_threads(1)
+        carrier = hp.GridCarrier(True, rule="joint")
+        hz = torch.linspace(300., 1150., 2101)[None, :, None]
+        p = torch.zeros((1,hz.shape[1],ac.CHANNELS))
+        p[...,ac.ENV] = torch.linspace(0.,-1.,len(ac.KNOTS))
+        a = carrier.profile(p, hz)
+        b = torch.cat([carrier.profile(x, h) for x, h in zip(p.split(750,1), hz.split(750,1))], 1)
+        torch.testing.assert_close(a, b)
+        self.assertNotIn("projection_table", carrier.state_dict())
 
     def test_grid_integration_and_limits(self):
         carrier = SparseCarrier()

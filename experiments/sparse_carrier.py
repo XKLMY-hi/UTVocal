@@ -4,15 +4,14 @@ import torch
 
 from utvocal.analysis_v2 import ENV
 from utvocal.v2 import Carrier,interpolate
+from utvocal import high_grid as projection
 
 
-class SparseCarrier(Carrier):
-    rule = "point"
-
+class SparseCarrier(projection.GridCarrier):
     def profile(self,p,hz):
-        initial = super().profile(p,hz)
-        if self.rule=="point":
-            return initial
+        if self.rule in ("point","joint","gentle",*projection.RIDGE):
+            return super().profile(p,hz)
+        initial = Carrier.profile(self,p,hz)
         if self.rule not in ("peak","cap","power","half","full","support","higher","all"):
             raise ValueError("Unrecognized correction rule")
         env = p[...,ENV]*5

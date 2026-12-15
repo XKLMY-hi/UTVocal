@@ -14,7 +14,7 @@ import torch
 from experiments.check_pitch import track
 from experiments.cv_audit import V,compare_index,classify,SAMPLES
 from experiments.numeric_audit import descriptor,pitch_stats,REST
-from experiments.sparse_carrier import SparseCarrier
+from experiments.sparse_carrier import SparseCarrier, projection
 from experiments.worldline_reference import verify_panel
 from utvocal import loose
 from utvocal.dsp import SR
@@ -131,11 +131,12 @@ if __name__=="__main__":
     p.add_argument("--out",type=Path,required=True)
     p.add_argument("--rules",nargs="+",default=["point","peak","cap","support","power","half","full"])
     p.add_argument("--shifts",nargs="+",type=int,default=[12])
+    p.add_argument("--threads",type=int,default=2)
     args = p.parse_args()
     if (args.out.exists() or any(args.out.resolve().is_relative_to(d.resolve()) for d in (args.bank,args.cv))
-            or "point" not in args.rules or not all(-12<=x<=12 for x in args.shifts)):
+            or "point" not in args.rules or args.threads < 1 or not all(-12<=x<=12 for x in args.shifts)):
         p.error("Use a fresh output, point control and shifts within an octave")
-    torch.set_num_threads(2)
+    torch.set_num_threads(args.threads)
     codec = V2Codec(args.checkpoint,args.device,retune_upper=True)
     codec.model.carrier = SparseCarrier(codec.model.carrier.anchored).to(codec.device).eval()
     panel = json.loads(args.panel.read_text(encoding="utf8"))
@@ -153,7 +154,9 @@ if __name__=="__main__":
         data.extend(measure(continuous,group,continuous=True,**options))
     cases["vcv"] = data
     report = dict(checkpoint=codec.checkpoint,device=args.device,torch=str(torch.__version__),
+                  threads=torch.get_num_threads(),
                   script=sha256(Path(__file__)),carrier=sha256(Path(__file__).with_name("sparse_carrier.py")),
+                  projection=sha256(Path(projection.__file__)),
                   panel=sha256(args.panel),index=sha256(args.index),options=options,
                   summary={key:summarize(rows) for key,rows in cases.items()},cases=cases)
     for key,table in report["summary"].items():

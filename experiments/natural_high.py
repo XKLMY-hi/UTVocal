@@ -16,7 +16,7 @@ if __package__ in (None,""):
 import numpy as np
 import torch
 
-from experiments.sparse_carrier import SparseCarrier
+from experiments.sparse_carrier import SparseCarrier, projection
 from experiments.timbre_panel import STYLES,TASKS,VOWELS,WINDOW
 from utvocal import analysis_v2 as ac
 from utvocal.dsp import HOP,SR
@@ -26,7 +26,7 @@ from utvocal.provenance import sha256
 
 TARGET = (72,75,78)
 NOTES = tuple(t-12 for t in TARGET)+TARGET
-RULES = ("point","peak","cap","support","power","half","higher","all","full")
+RULES = ("point","peak","cap","support","power","half","higher","all","full",*projection.RIDGE,"joint","gentle")
 ADDITIONAL = ("straight","vibrato","breathy","belt")
 
 
@@ -207,7 +207,7 @@ if __name__=="__main__":
             print(key,round(x["mae_db"],3),round(x["h1h2_mae"],3),x["vowel"],x["singer"])
     report = dict(corpus=sha256(args.data/"corpus.json"),features=sha256(args.features/"features.json"),
                   script=sha256(Path(__file__)),carrier=sha256(Path(__file__).with_name("sparse_carrier.py")),
-                  styles=styles,summary=table,cases=cases)
+                  projection=sha256(Path(projection.__file__)),styles=styles,summary=table,cases=cases)
     args.out.parent.mkdir(parents=True,exist_ok=True)
     with args.out.open("x",encoding="utf8") as f:
         json.dump(report,f,allow_nan=False,indent=2)

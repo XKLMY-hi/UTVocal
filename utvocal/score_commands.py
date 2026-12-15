@@ -7,6 +7,11 @@ COMMANDS = ("profile", "score-plan", "score-render")
 FORMAT = "utvocal.score_pitch.v1"
 
 
+def add_grid(cmd):
+    cmd.add_argument("--high-grid", choices=("point", "project", "joint"), default="point",
+                     help="Optional high-note envelope projection on pitched V2 voices")
+
+
 def register(sub, add_peak_argument):
     for name, help_text in zip(COMMANDS, (
         "Calibrate a private vowel profile from isolated Japanese vowels",
@@ -39,6 +44,7 @@ def register(sub, add_peak_argument):
             cmd.add_argument("--texture", choices=("noise", "zero"), default="noise")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             add_peak_argument(cmd)
+            add_grid(cmd)
 
 
 def settings(score, timing, tuner, timing_sha, tuner_sha):
@@ -108,7 +114,7 @@ def run(args, export_wave):
     import time
     import numpy as np
     import torch
-    from . import bank_timbre, loose, performance, voicebank, vowel_profile
+    from . import bank_timbre, high_grid, loose, performance, voicebank, vowel_profile
     from .dsp import SR
     from .expression import Expression
     from .runtime_v2 import V2Codec
@@ -129,6 +135,7 @@ def run(args, export_wave):
     if not audio and args.peak_dbfs is not None:
         raise ValueError("Peak protection applies only to WAV exports")
     codec = V2Codec(args.checkpoint, args.device)
+    high_grid.configure(codec, args.high_grid)
     profile = vowel_profile.Profile.load(args.profile) if args.profile else None
     start = time.perf_counter()
     p = (voice.prepare(score) if args.pitch is None
@@ -148,7 +155,7 @@ def run(args, export_wave):
                     profile=sha256(args.profile) if args.profile else None,
                     pitch=sha256(args.pitch) if args.pitch else None, texture=args.texture,
                     expressions=sha256(args.expressions) if args.expressions else None,
-                    device=args.device, samples=len(y), rate=SR, lead=p.plan.lead,
+                    device=args.device, samples=len(y), rate=SR, lead=p.plan.lead, high_grid=args.high_grid,
                     rms=float(np.sqrt(np.mean(y.astype(float)**2))), peak=float(np.max(abs(y))),
                     preparation_ms=(ready-start)*1000, render_ms=elapsed*1000)
         save_report(dst, info)

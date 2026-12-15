@@ -57,6 +57,8 @@ def main():
     parser.add_argument("--expected-pitch", type=Path, help="Verify the JSON exported by 'utvocal plan'")
     parser.add_argument("--mode", choices=("auto","mixed"), default="auto")
     parser.add_argument("--retune-upper",action="store_true")
+    from utvocal.score_commands import add_grid
+    add_grid(parser)
     parser.add_argument("--expressions",type=Path)
     parser.add_argument("--sample-index",type=Path)
     parser.add_argument("--metrics-only", action="store_true", help="Write only the JSON report")
@@ -72,6 +74,9 @@ def main():
     score = read_ust(args.score)
     codec = open_codec(args.checkpoint,args.device,pitch_head=args.pitch_head,mode=args.mode,
                        retune_upper=args.retune_upper)
+    if args.high_grid != "point":
+        from utvocal.high_grid import configure
+        configure(codec, args.high_grid)
     renderer = PhraseRenderer(args.bank,codec,args.cache,sample_index=args.sample_index)
     tuner = Tuner.load(args.tuner) if args.tuner else None
     phrase = renderer.prepare(score, tuner=tuner)
@@ -82,6 +87,7 @@ def main():
                   leading_samples=phrase.lead, setup_s=time.perf_counter()-start,
                   cached=renderer.cache_hits, score=sha256(args.score), base=codec.checkpoint,
                   tuner=sha256(args.tuner) if args.tuner else None, mode=args.mode,retune_upper=args.retune_upper,
+                  high_grid=args.high_grid,
                   expressions=sha256(args.expressions) if args.expressions else None,
                   sample_index=sha256(args.sample_index) if args.sample_index else None,
                   head=sha256(args.pitch_head) if args.pitch_head else None,

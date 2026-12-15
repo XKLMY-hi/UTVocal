@@ -110,6 +110,9 @@ def score_command(args, parser):
     torch.set_num_threads(4)
     codec = open_codec(args.checkpoint,args.device,pitch_head=args.pitch_head,mode=args.mode,
                        retune_upper=args.retune_upper)
+    if args.high_grid != "point":
+        from .high_grid import configure
+        configure(codec, args.high_grid)
     if args.mode == "material" and (args.pitch or tuner):
         parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
     renderer = PhraseRenderer(args.bank,codec,args.cache,encoding=args.encoding,sample_index=args.sample_index)
@@ -165,6 +168,7 @@ def main(argv=None):
         tuning.add_argument("--tuner", type=Path, help="Optional score-to-pitch model JSON, before manual edits")
         if action == "render":
             add_peak_argument(cmd)
+            score_commands.add_grid(cmd)
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--expressions",type=Path,help="Five optional expression curves for this score")

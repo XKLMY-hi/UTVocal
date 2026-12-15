@@ -85,6 +85,28 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.with_pitch(pitch)
 
+    def test_grid_switch_preserves_analysis_and_can_be_reversed(self):
+        from utvocal.high_grid import configure
+        from utvocal.v2 import Carrier
+        p = self.pred.with_pitch(self.pred.plan.pitch+1900)
+        expression = Expression.compile(self.score, p.plan.lead, {"gender":.3})
+        baseline = perf.synthesize(self.codec, p, expression=expression)
+        tag = self.codec.cache_tag
+        for rule in ("joint", "project"):
+            configure(self.codec, rule)
+            alt = perf.synthesize(self.codec, p, expression=expression)
+            self.assertEqual(tag, self.codec.cache_tag)
+            self.assertTrue(np.isfinite(alt).all())
+            self.assertFalse(np.array_equal(baseline, alt))
+            self.assertLess(abs(np.nanmedian(track(alt[:12000]))-220*2**(19/12)), 2.)
+        configure(self.codec, "point")
+        self.assertIs(type(self.codec.model.carrier), Carrier)
+        np.testing.assert_array_equal(baseline, perf.synthesize(self.codec, p, expression=expression))
+        with self.assertRaises(ValueError):
+            configure(self.codec, "invalid")
+        with self.assertRaises(ValueError):
+            configure(None, "project")
+
     def test_expression_alignment_and_repeatability(self):
         p = self.pred
         neutral = Expression.compile(self.score, p.plan.lead, {})
