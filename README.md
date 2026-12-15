@@ -64,6 +64,7 @@ python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --ex
 | 首次预训练 | [数据重建、训练和恢复](docs/pretrain.md) · [FP32 配方](recipes/pretrain.json) · [复核程序](experiments/review_pretrain.py) |
 | 移调与带宽 | [音高检测](docs/periodicity.md) · [带宽校正](docs/v2-bandwidth.md) · [高次谐波](docs/v2-upper-pitch.md) · [混合噪声](docs/v2-noise.md) |
 | 身份和元音验证 | [V1 误差定位](docs/decoupling.md) · [包络插值](docs/v2-envelope.md) · [跨音区与缺元音](docs/v2-transfer.md) · [真实高音](docs/v2-high-vowels.md) |
+| 独立对照 | [录音设备与音色](docs/recording-channel.md) · [外部基频标注](docs/periodicity.md) · [未录制的日语 CV](docs/bank-transfer.md) |
 
 ## 数据与许可
 
