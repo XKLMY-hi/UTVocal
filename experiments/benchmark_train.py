@@ -40,7 +40,7 @@ def examples(cfg):
             mode = "material"
         x = signal.astype("float32")
         waves.append(x)
-        control.append(analyze(x, mode))
+        control.append(analyze(x, mode, version=cfg.analysis))
     index = np.arange(cfg.batch)%len(waves)
     x = torch.from_numpy(np.stack(waves)[index])
     p = torch.from_numpy(np.stack(control)[index])

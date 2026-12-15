@@ -43,7 +43,7 @@ def smooth(x):
     return x*x*(3-2*x)
 
 
-def analyze(wave, original, chunk=256):
+def analyze(wave, original, chunk=256, *, version=ac.VERSION):
     """Return lifted controls and the nonnegative power assigned to diffuse sound."""
     if (chunk < 1 or wave.ndim != 1 or len(wave) != len(original)*HOP or len(wave)<4*HOP
             or original.shape != (len(wave)//HOP, ac.CHANNELS)):
@@ -52,7 +52,7 @@ def analyze(wave, original, chunk=256):
     low = frames(sosfiltfilt(LOW, wave).astype("float32"))
     pitches, strengths, powers = [], [], []
     for i in range(0, len(x), chunk):
-        hz, score = ac.periodic(low[i:i+chunk])
+        hz, score = ac.periodic(low[i:i+chunk],version=version)
         pitches.append(1200*np.log2(hz/440))
         strengths.append(score)
         powers.append(power(x[i:i+chunk], hz))

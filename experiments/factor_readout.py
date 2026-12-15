@@ -32,7 +32,7 @@ def pool(x):
 @torch.inference_mode()
 def representations(codec, waves):
     model = codec.model
-    p = torch.tensor(np.stack([ac.analyze(x) for x in waves]), device=codec.device)
+    p = torch.tensor(np.stack([ac.analyze(x,version=codec.analysis) for x in waves]), device=codec.device)
     s = model.spectrum(torch.as_tensor(waves, device=codec.device))
     z = model.encode_spectrum(s, p)
     # Separate the acoustic side input to the encoder from its masked signal path.

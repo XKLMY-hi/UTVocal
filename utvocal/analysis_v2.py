@@ -2,10 +2,13 @@
 import numpy as np
 from scipy import fft
 
+from . import periodicity
 from .dsp import BINS, FFT, HOP, SR
 
 
 VERSION = "utvocal.analysis.v2"
+REFINED = "utvocal.analysis.v2.1"
+VERSIONS = (VERSION, REFINED)
 KNOTS = tuple(range(125, 2751, 125)) + (2950, 3150, 3350, 3550, 3800, 4100, 4500, 5000, 5600, 6400)
 EDGES = (0, 500, 1500, 2750, 4000, 5500, 6500, 8000, 10000, 13000, 16000, 20000, 24000)
 LIMITS = tuple((h*FFT+SR-1)//SR for h in EDGES[:-1]) + (BINS,)
@@ -15,34 +18,16 @@ BANDS = slice(ENV.stop, ENV.stop+len(EDGES)-1)
 FLAT = slice(BANDS.stop, BANDS.stop+4)
 PITCH, ACTIVE = FLAT.stop, FLAT.stop+1
 CHANNELS = ACTIVE+1
-WINDOW = 2048
-NFFT = 4096
+WINDOW = periodicity.WINDOW
+NFFT = periodicity.NFFT
 LOG_SPAN = 4*np.log(10.)   # 80 dB relative amplitude
 
 
-def periodic(frames):
-    """Cumulative mean normalized difference, with fractional-lag refinement."""
-    lo, hi = 40, 686
-    x = frames-frames.mean(1, keepdims=True)
-    corr = fft.irfft(np.abs(fft.rfft(x, n=NFFT))**2, axis=1)[:, :hi+2]
-    energy = np.pad(np.cumsum(x*x, axis=1, dtype=np.float64), ((0, 0), (1, 0)))
-    # Compare only overlapping pairs, with compensation for the changing pair count.
-    lag = np.arange(hi+2)
-    total = energy[:, WINDOW-lag] + energy[:, -1:] - energy[:, lag]
-    diff = np.maximum(0, total-2*corr)/(WINDOW-lag)
-    cmnd = diff[:, 1:] * lag[1:] / np.maximum(np.cumsum(diff[:, 1:], axis=1), 1e-12)
-    center = cmnd[:, lo-1:hi]
-    valley = (center < cmnd[:, lo-2:hi-1]) & (center <= cmnd[:, lo:hi+1])
-    cost = np.where(valley, center, np.inf)
-    # The first near-best minimum avoids octave-down jumps on periodic signals.
-    best = cost.min(1, keepdims=True)
-    pick = np.argmax(cost <= np.minimum(.65, best+.07), 1) + lo
-    row = np.arange(len(x))
-    a, b, c = (cmnd[row, pick+i-1] for i in (-1, 0, 1))
-    dx = (.5*(a-c) / np.maximum(a+c-2*b, 1e-12)).clip(-.5, .5)
-    hz = SR/(pick+dx)
-    confidence = np.where(best[:, 0] <= .65, np.clip(1-b, 0, 1), 0.)
-    return hz, confidence
+def periodic(frames, *, version=VERSION):
+    """Old checkpoints keep the original first-valley selection exactly."""
+    if version not in VERSIONS:
+        raise ValueError("Unknown pitch analysis version")
+    return periodicity.periodic(frames,radius=.125 if version==REFINED else 0.)
 
 
 def at(values, positions):
@@ -53,7 +38,7 @@ def at(values, positions):
     return values[row, i]*(1-(pos-i))+values[row, j]*(pos-i)
 
 
-def analyze_frames(frames, mode):
+def analyze_frames(frames, mode, *, version=VERSION):
     # Short-window power estimates use the same centers as the synthesis FFT.
     margin = (WINDOW-FFT)//2
     short = frames[:, margin:margin+FFT]
@@ -66,7 +51,7 @@ def analyze_frames(frames, mode):
     if mode == "material":
         hz, score = np.full(len(frames), 440.), np.zeros(len(frames))
     else:
-        hz, score = periodic(frames)
+        hz, score = periodic(frames,version=version)
     active = (rms > .001) & (score > .4)
     strength = np.clip((score-.4)/.45, 0, 1)*active
     strength = strength**2*(3-2*strength)
@@ -92,16 +77,16 @@ def analyze_frames(frames, mode):
                             band, *flatness, cents, active)).astype(np.float32)
 
 
-def analyze(x, mode="auto", *, chunk=512):
+def analyze(x, mode="auto", *, chunk=512, version=VERSION):
     """Inputs are mono at 48 kHz. Chunks share window context, including at onsets."""
-    if mode not in ("auto", "material") or chunk <= 0:
-        raise ValueError("Invalid analysis mode or chunk size")
+    if mode not in ("auto", "material") or chunk <= 0 or version not in VERSIONS:
+        raise ValueError("Invalid analysis mode, version or chunk size")
     if x.ndim != 1 or not len(x) or len(x) % (4*HOP) or not np.isfinite(x).all():
         raise ValueError("Expected finite mono samples padded to 20 ms")
     pad = (WINDOW-HOP)//2
     frames = np.lib.stride_tricks.sliding_window_view(
         np.pad(np.asarray(x, np.float32), pad), WINDOW)[::HOP]
-    out = np.concatenate([analyze_frames(frames[i:i+chunk], mode)
+    out = np.concatenate([analyze_frames(frames[i:i+chunk], mode, version=version)
                           for i in range(0, len(frames), chunk)])
     out[1:, ONSET] = np.maximum(np.diff(out[:, BANDS], axis=0), 0).mean(1)
     if out.shape != (len(x)//HOP, CHANNELS) or not np.isfinite(out).all():

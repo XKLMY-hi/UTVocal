@@ -66,13 +66,14 @@ def check(data, controls, *, blocks, full):
     # Single sequential hash pass per file, including each individual PCM record.
     meta, pcm, frames = features.load(data, controls, full=full, verify=False)
     table = json.loads((controls/"features.json").read_text(encoding="utf8"))
+    version = features.extractor(table)
     n = len(meta["items"])
     if len(table["stats"]) != n:
         raise ValueError("Missing per-record controls")
     for role in ("train", "valid", "test"):
         sampling.Sampler(meta, pcm, frames, split=role, blocks=blocks, seed=0)
     report = dict(corpus=sha256(data/"corpus.json"), features=sha256(controls/"features.json"),
-                  blocks=blocks, full=full, groups=summarize(meta, blocks), n=n,
+                  blocks=blocks, full=full, groups=summarize(meta, blocks), n=n, analysis=version,
                   exclusions=Counter(r["reason"] for r in meta["exclusions"]))
     digest = hashlib.sha256()
     seen, verified = {}, 0
@@ -128,7 +129,7 @@ def check(data, controls, *, blocks, full):
                           active=int(p[:, ac.ACTIVE].sum()), strong=int((p[:, ac.STRENGTH] > .95).sum()))
         if row["family"] not in first:
             # Verify waveform to frame alignment without training on or scoring any test unit.
-            expected = ac.analyze(pcm[sl].reshape(-1), row["mode"])
+            expected = ac.analyze(pcm[sl].reshape(-1), row["mode"], version=version)
             if not np.allclose(expected, p, rtol=1e-5, atol=2e-4):
                 raise ValueError("Feature replay differs for "+row["id"])
             first.add(row["family"])

@@ -51,6 +51,38 @@ class RuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             open_codec(self.path, pitch_head=self.path)
 
+    def test_checkpoint_selects_pitch_detector(self):
+        state = torch.load(self.path,map_location="cpu",weights_only=True)
+        t = np.arange(SR//2)/SR
+        phase = 2*np.pi*225*t
+        x = .15*np.sin(phase)+sum(.008*np.sin(phase*j+j*j) for j in range(23,31))
+        self.assertEqual(self.codec.analysis,ac.VERSION)
+        old = self.codec.encode(x)
+        state["provenance"]["recipe"]["analysis"] = ac.REFINED
+        path = self.root/"updated.pt"
+        torch.save(state,path)
+        updated = open_codec(path)
+        self.assertNotEqual(self.codec.cache_tag,updated.cache_tag)
+        packet = updated.encode(x)
+        self.assertEqual(updated.analysis,ac.REFINED)
+        np.testing.assert_array_equal(packet.frames,ac.analyze(x,version=ac.REFINED))
+        self.assertGreater(float(np.median(old.frames[:,ac.PITCH]-packet.frames[:,ac.PITCH])),50)
+        # This fixture also fools the legacy *measurement* autocorrelation
+        # (233 Hz on the 225 Hz input). The known strongest component is H1.
+        def dominant(wave):
+            return np.argmax(abs(np.fft.rfft(wave*np.hanning(len(wave)),n=4*SR)))/4.
+        self.assertEqual(dominant(x),225.)
+        self.assertGreater(abs(dominant(self.codec.decode(old))-225.),7.)
+        for cents in (0.,-100.,100.):
+            y = updated.decode(packet,shift_cents=cents)
+            self.assertAlmostEqual(dominant(y),225*2**(cents/1200),delta=.3)
+        with self.assertRaises(ValueError):
+            updated.decode(old)
+        state["provenance"]["recipe"]["analysis"] = "unknown"
+        torch.save(state,path)
+        with self.assertRaisesRegex(ValueError,"version"):
+            open_codec(path)
+
     def test_nonperiodic_mode_and_silence(self):
         other = open_codec(self.path, mode="material")
         packet = other.encode(self.samples)

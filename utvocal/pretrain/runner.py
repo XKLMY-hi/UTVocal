@@ -10,9 +10,9 @@ import time
 import numpy as np
 import torch
 
-from .. import analysis_v2, bandwidth, dsp, harmonics, provenance, resampling, v2
+from .. import analysis_v2, bandwidth, dsp, harmonics, periodicity, provenance, resampling, v2
 from ..provenance import sha256
-from . import corpus, features, nitech, objective, sampling
+from . import corpus, features, materials, nitech, objective, sampling
 
 
 TRAIN_FORMAT = "utvocal.pretrain.v2"
@@ -36,12 +36,15 @@ class Recipe:
     population: str = "any"
     split_high: bool = False
     clip_dropout: float = 0.
+    analysis: str = analysis_v2.VERSION
 
     @classmethod
     def parse(cls, d):
         return cls(**dict(d, model=v2.ModelConfig(**d["model"])))
 
     def __post_init__(self):
+        if self.analysis not in analysis_v2.VERSIONS:
+            raise ValueError("Unknown analysis version in recipe")
         if type(self.split_high) is not bool:
             raise ValueError("Expected a boolean upper-band option")
         if type(self.clip_dropout) not in (float,int) or not 0 <= self.clip_dropout < 1:
@@ -79,8 +82,8 @@ class Recipe:
 
 def fingerprint():
     return {module.__name__: sha256(Path(module.__file__)) for module in
-            (analysis_v2, bandwidth, dsp, harmonics, provenance, resampling, v2,
-             corpus, features, nitech, objective, sampling)} | {
+            (analysis_v2, bandwidth, dsp, harmonics, periodicity, provenance, resampling, v2,
+             corpus, features, materials, nitech, objective, sampling)} | {
                 "runner": sha256(Path(__file__))}
 
 
@@ -175,7 +178,7 @@ def run(data, controls, cfg, out, device, *, resume=None, stop_after=None, log_e
     device = torch.device(device)
     if cfg.precision == "bf16" and (device.type != "cuda" or not torch.cuda.is_bf16_supported(including_emulation=False)):
         raise ValueError("This recipe requires CUDA with native BF16 support")
-    dataset = features.load(data, controls, full=cfg.purpose=="pretrain")
+    dataset = features.load(data, controls, full=cfg.purpose=="pretrain", version=cfg.analysis)
     cfg.check_data(dataset[0])
     train = sampling.Sampler(*dataset, seed=cfg.seed, blocks=cfg.blocks, split="train")
     valid = sampling.Sampler(*dataset, seed=cfg.seed, blocks=cfg.blocks, split="valid")

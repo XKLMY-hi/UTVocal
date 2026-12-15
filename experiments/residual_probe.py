@@ -14,7 +14,7 @@ import numpy as np
 import torch
 
 from experiments.residual_balance import balance
-from utvocal.analysis_v2 import PITCH, analyze
+from utvocal.analysis_v2 import PITCH, VERSION, analyze
 from utvocal.pretrain import features
 from utvocal.pretrain.sampling import Crop, Sampler
 from utvocal.provenance import sha256
@@ -35,7 +35,7 @@ def fixed_panel(panel, limit):
             yield Crop(i, row["start"]+offset, panel.blocks)
 
 
-def verify_recordings(panel, crops):
+def verify_recordings(panel, crops, *, version=VERSION):
     """Replay every selected complete take. Does not attest unused training/test files."""
     for idx in sorted({c.index for c in crops}):
         row = panel.items[idx]
@@ -43,7 +43,7 @@ def verify_recordings(panel, crops):
         wave = panel.pcm[sl].reshape(-1)
         if hashlib.sha256(wave).hexdigest()!=row["pcm_sha256"]:
             raise ValueError("Validation PCM changed for "+row["id"])
-        controls = analyze(wave,row["mode"])
+        controls = analyze(wave,row["mode"],version=version)
         if not np.allclose(controls,panel.frames[sl].reshape(controls.shape),rtol=1e-5,atol=2e-4):
             raise ValueError("Validation controls changed for "+row["id"])
 
@@ -140,7 +140,8 @@ if __name__ == "__main__":
     panel = Sampler(*store, seed=7721, blocks=60, split="valid")
     crops = list(fixed_panel(panel, args.max_per_family))
     if args.verify_recordings:
-        verify_recordings(panel,crops)
+        meta = json.loads((args.features/"features.json").read_text(encoding="utf8"))
+        verify_recordings(panel,crops,version=features.extractor(meta))
     report = dict(corpus=sha256(args.data/"corpus.json"), features=sha256(args.features/"features.json"),
                   device=args.device, torch=str(torch.__version__), numpy=np.__version__, models={},
                   path="raw_residual_without_upper_share",

@@ -40,6 +40,14 @@ class PeriodicityTests(TestCase):
         self.assertGreater(float(np.median(abs(conventional-f))),7.)
         self.assertLess(float(np.max(abs(fixed-f))),.1)
         self.assertGreater(float(conf.min()),.99)
+        old = ac.analyze(x)
+        refined = ac.analyze(x,version=ac.REFINED)
+        np.testing.assert_array_equal(old[:,ac.BANDS],refined[:,ac.BANDS])
+        np.testing.assert_allclose(ac.analyze(x,chunk=3,version=ac.REFINED),refined,atol=1e-5)
+        np.testing.assert_array_equal(ac.analyze(x,"material",version=ac.REFINED),ac.analyze(x,"material"))
+        self.assertGreater(float(np.median(old[:,ac.PITCH]-refined[:,ac.PITCH])),50.)
+        with self.assertRaisesRegex(ValueError,"version"):
+            ac.analyze(x,version="invalid")
         for bad in (-1.,.5,float("nan")):
             with self.assertRaises(ValueError):
                 periodicity.periodic(frames,radius=bad)

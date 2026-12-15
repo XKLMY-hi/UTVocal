@@ -60,7 +60,7 @@ def pool(params, mode):
 @torch.inference_mode()
 def infer(waves, codec):
     model = codec.model
-    p = torch.tensor(np.stack([ac.analyze(x) for x in waves]), device=codec.device)
+    p = torch.tensor(np.stack([ac.analyze(x,version=codec.analysis) for x in waves]), device=codec.device)
     samples = torch.tensor(waves, device=codec.device)
     z = model.encode(samples, p)
     q = model.carrier.quadrature(model.carrier.analyze_phase(samples, p))

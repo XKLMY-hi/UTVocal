@@ -127,7 +127,10 @@ class V2Codec:
         self.step = state["step"]
         self.device = torch.device(device)
         self.mode = mode
-        self.cache_tag = f"{ac.VERSION}:{mode}"
+        self.analysis = self.provenance["recipe"].get("analysis", ac.VERSION)
+        if self.analysis not in ac.VERSIONS:
+            raise ValueError("Unsupported checkpoint analysis version")
+        self.cache_tag = f"{self.analysis}:{mode}"
         if self.resampler:
             self.cache_tag += ":"+self.resampler
         if self.mode == "mixed":
@@ -153,10 +156,10 @@ class V2Codec:
         if x.ndim != 1 or not len(x):
             raise ValueError("Expected nonempty mono audio")
         padded = np.pad(x, (0, -len(x)%STRIDE))
-        p = ac.analyze(padded, "auto" if self.mode == "mixed" else self.mode)
+        p = ac.analyze(padded, "auto" if self.mode == "mixed" else self.mode, version=self.analysis)
         floor = None
         if self.mode == "mixed":
-            p, floor = mixed.analyze(padded, p)
+            p, floor = mixed.analyze(padded, p, version=self.analysis)
         wave = torch.from_numpy(padded).to(self.device)[None]
         params = torch.from_numpy(p).to(self.device)[None]
         spectrum = self.model.spectrum(wave)

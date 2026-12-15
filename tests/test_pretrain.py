@@ -10,7 +10,8 @@ import unittest
 import numpy as np
 import torch
 
-from utvocal.pretrain import corpus, features, nitech, review, runner
+from utvocal.pretrain import audit, corpus, features, nitech, review, runner
+from utvocal import analysis_v2 as ac
 from utvocal.pretrain.sampling import Sampler
 from utvocal.v2 import ModelConfig
 
@@ -83,6 +84,31 @@ class CorpusTests(unittest.TestCase):
                     stream.seek(0)
                     stream.write(old)
         features.load(self.data, self.controls)
+
+    def test_pinned_extractor(self):
+        info = json.loads((self.controls/"features.json").read_text(encoding="utf8"))
+        self.assertEqual(features.extractor(info),ac.VERSION)
+        for key in ("analysis_sha256","periodicity_sha256","format"):
+            with self.assertRaises(ValueError):
+                features.extractor(dict(info,**{key:"unknown"}))
+        old = dict(info,analysis_sha256="126c128697151c3343401897252b1a7521d1c15b670f703eb73c6df6567787f5")
+        del old["periodicity_sha256"]
+        self.assertEqual(features.extractor(old),ac.VERSION)
+        with self.assertRaises(ValueError):
+            features.extractor(dict(old,format=ac.REFINED))
+        with self.assertRaises(ValueError):
+            features.load(self.data,self.controls,version=ac.REFINED)
+        updated = self.root/"revised"
+        with contextlib.redirect_stdout(io.StringIO()):
+            info = features.build(self.data,updated,workers=1,version=ac.REFINED)
+            checked = audit.check(self.data,updated,blocks=24,full=False)
+        self.assertEqual(info["format"],ac.REFINED)
+        self.assertEqual(checked["analysis"],ac.REFINED)
+        with self.assertRaises(ValueError):
+            features.load(self.data,updated,version=ac.VERSION)
+        self.assertIn("utvocal.periodicity",runner.fingerprint())
+        with self.assertRaises(ValueError):
+            features.build(self.data,self.root/"unknown",version="invalid")
 
     def test_sampler(self):
         args = features.load(self.data, self.controls)

@@ -21,7 +21,7 @@ from utvocal.runtime_v2 import V2Codec
 @torch.inference_mode()
 def generate(codec, audio, cents=None):
     model = codec.model
-    batches = [dict(variants(x,ac.analyze(x),reduced=True)) for x in audio]
+    batches = [dict(variants(x,ac.analyze(x,version=codec.analysis),reduced=True)) for x in audio]
     params = {k:torch.tensor(np.stack([row[k] for row in batches]),device=codec.device)
               for k in batches[0]}
     p = params["linear"]

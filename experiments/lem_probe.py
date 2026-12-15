@@ -145,7 +145,7 @@ def v1_render(codec, waves):
 
 @torch.inference_mode()
 def v2_render(codec, waves):
-    p = torch.tensor(np.stack([ac.analyze(w) for w in waves]), device=codec.device)
+    p = torch.tensor(np.stack([ac.analyze(w,version=codec.analysis) for w in waves]), device=codec.device)
     model = codec.model
     x = torch.tensor(waves, device=codec.device)
     z = model.encode(x, p)
