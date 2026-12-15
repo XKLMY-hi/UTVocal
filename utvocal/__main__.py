@@ -1,6 +1,7 @@
 """Local codec command line. Run python -m utvocal --help."""
 import argparse
 import json
+import math
 from pathlib import Path
 
 
@@ -11,6 +12,44 @@ def curve(path, scalar, parser):
     if not isinstance(values, list) or any(type(x) not in (int, float) for x in values):
         parser.error("Expected a JSON array of numbers")
     return values
+
+
+def peak_dbfs(value):
+    value = float(value)
+    if not -120. <= value <= 0.:
+        raise argparse.ArgumentTypeError("Expected a sample peak ceiling from -120 to 0 dBFS")
+    return value
+
+
+def export_wave(destination, audio, ceiling):
+    """An optional single gain preserves dynamics across the entire export."""
+    import numpy as np
+    import soundfile as sf
+    from .dsp import SR
+
+    y = np.asarray(audio,dtype=np.float32)
+    if y.ndim!=1 or not len(y) or not np.isfinite(y).all():
+        raise ValueError("Expected finite mono samples for WAV export")
+    before = float(np.max(abs(y)))
+    gain = 1.
+    if ceiling is not None:
+        limit = 10**(peak_dbfs(ceiling)/20.)
+        if before>limit:
+            # Leave one float32 ULP so rounding to WAV cannot exceed the ceiling.
+            gain = float(np.nextafter(np.float32(limit),np.float32(0.)))/before
+            y = (y.astype(np.float64)*gain).astype(np.float32)
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    with destination.open("xb") as f:
+        sf.write(f,y,SR,format="WAV",subtype="FLOAT")
+    if ceiling is not None or before>1.:
+        print(f"Sample peak {before:.6f} -> {float(np.max(abs(y))):.6f}, "
+              f"export gain {20*math.log10(gain):.3f} dB")
+    return gain
+
+
+def add_peak_argument(cmd):
+    cmd.add_argument("--peak-dbfs",type=peak_dbfs,
+                     help="Attenuate the whole export only if needed to cap the sample peak")
 
 
 def score_command(args, parser):
@@ -46,7 +85,6 @@ def score_command(args, parser):
         print(f"{len(pitch)} frames, absolute cents relative to A4, lead {lead} samples")
         return
 
-    import soundfile as sf
     import torch
     from .inference import open_codec
     from .phrase import PhraseRenderer
@@ -68,9 +106,7 @@ def score_command(args, parser):
     start = time.perf_counter()
     audio = renderer.render(phrase,pitch,expression=expression)
     elapsed = 1000*(time.perf_counter()-start)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    with dst.open("xb") as f:
-        sf.write(f, audio, SR, format="WAV", subtype="FLOAT")
+    export_wave(dst,audio,args.peak_dbfs)
     print(f"{dst} | {phrase.samples} samples @ {SR} Hz | lead {phrase.lead} | "
           f"{len(phrase.units)} notes | {renderer.cache_hits} cached units | render {elapsed:.1f} ms")
 
@@ -97,6 +133,7 @@ def main(argv=None):
         tuning.add_argument("--flat", action="store_true", help="Disable rule-based transitions and vibrato")
         tuning.add_argument("--tuner", type=Path, help="Optional score-to-pitch model JSON, before manual edits")
         if action == "render":
+            add_peak_argument(cmd)
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--expressions",type=Path,help="Five optional expression curves for this score")
@@ -113,6 +150,7 @@ def main(argv=None):
         cmd.add_argument("--checkpoint", type=Path, required=True)
         cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
         if action != "encode":
+            add_peak_argument(cmd)
             cmd.add_argument("--seed", type=int, default=421)
             cmd.add_argument("--pitch-head", type=Path, help="Optional trained voiced-band decoder")
             shifts = cmd.add_mutually_exclusive_group()
@@ -152,7 +190,6 @@ def main(argv=None):
     if dst.suffix.lower() != suffix:
         parser.error(f"Destination must end in {suffix}")
 
-    import soundfile as sf
     import torch
     from .dsp import SR
     from .inference import load_audio, open_codec
@@ -186,10 +223,7 @@ def main(argv=None):
         shift = curve(args.curve, args.shift_cents, parser)
         gain = curve(args.gain_curve, args.gain_db, parser)
         y = codec.decode(packet, args.seed, shift_cents=shift, gain_db=gain)
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        # Floating point preserves peaks in research exports without hard clipping.
-        with dst.open("xb") as f:
-            sf.write(f, y, SR, format="WAV", subtype="FLOAT")
+        export_wave(dst,y,args.peak_dbfs)
     print(f"{dst} | {packet.samples} samples @ {SR} Hz | Z {packet.z.shape}")
 
 
