@@ -43,15 +43,28 @@
 
 64 维有控制时，预测均值和采样的 SC 分别只在 8/64 和 25/64 条上优于零 Z。四组预测都远未恢复实测细节。该结果与 Z 含有相位相关信号一致，尚不足以说明缺失内容一定不可预测。按录音精确配对的重建误差也会惩罚合理的另一种噪声实现。完整波形 SC 在 64 维有控制时从 0.14528 到 0.14682，强谐波掩盖了差异。后续补音应分别验收声学轮廓、周期结构、噪声统计与身份，不能仅依靠对实测代码做均方回归。
 
+## 整段关闭 Z 能否改善补音
+
+增加[配对训练](../recipes/pilot22_drop64.json)。保留 64 维解码器、原始 3.5% 逐块置零和扰动，另以独立随机流选 15% 的裁片清空整段 Z。原扰动、裁片、解码白噪声和初始化相同。8,000 步后验证损失从 0.59766 增至 0.60825。
+
+| 验证来源 | 输入完整 Z，原 / 整段置零训练 | 完整 Z 改善数 | 缺 Z，原 / 整段置零训练 | 缺 Z 改善数 |
+| --- | ---: | ---: | ---: | ---: |
+| 歌声 | 0.4159 / 0.4542 | 10/64 | 0.8197 / 0.7793 | 51/64 |
+| glass | 0.2256 / 0.2372 | 0/16 | 0.8006 / 0.7798 | 16/16 |
+| tube | 0.5354 / 0.5489 | 3/16 | 0.9841 / 0.9982 | 4/16 |
+
+表中误差为残差 SC。歌声完整 Z 的配对变化为 +0.0365，重采样区间 [+0.0261,+0.0477]。一套权重同时承担两种目标会牺牲已有发音的还原。后续大批量试运行保留逐块置零，缺音支路单独训练与验证。两类结果都假设已有真实 A，尚未包含参考不足引入的误差。
+
 ## 复算
 
 ~~~powershell
-$names = "pilot22_200x32","pilot22_masked","pilot22_200x64","pilot22_masked64"
+$names = "pilot22_200x32","pilot22_masked","pilot22_200x64","pilot22_masked64","pilot22_drop64"
 $weights = $names | ForEach-Object { "outputs/v2/$_/best.pt" }
 python experiments/residual_probe.py --verify-recordings --data data/v22_corpus --features data/v22_features --checkpoint $weights --device cuda --out outputs/check/z22.json
 python experiments/pair_residual.py outputs/check/z22.json --out outputs/check/pair22.json
-python experiments/factor_readout.py --checkpoint $weights --parquet data/raw/lem/train.parquet --device cuda --out outputs/check/readout22.json
-python experiments/predict_latent.py --data data/v22_corpus --features data/v22_features --checkpoint $weights --device cuda --out outputs/check/prior22.json
+$primary = $weights[0..3]
+python experiments/factor_readout.py --checkpoint $primary --parquet data/raw/lem/train.parquet --device cuda --out outputs/check/readout22.json
+python experiments/predict_latent.py --data data/v22_corpus --features data/v22_features --checkpoint $primary --device cuda --out outputs/check/prior22.json
 ~~~
 
 训练裁片清单 SHA-256 为 `2f1d4e60fceb36bb12ae129854cd91bc77bbb513bc832a6fc5f4ab303aa8e45d`。最佳 64 维权重文件 SHA-256 为 `3cb1078363bd8d9d84d9ad9a2267112822ddc8978c2f9c9f29bf0e1cf405cc88`。其模型含 845,635 个参数。每秒 Z 占 51,200 字节，不含原始声学控制与相位。
