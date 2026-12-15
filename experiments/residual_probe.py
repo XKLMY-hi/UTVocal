@@ -1,6 +1,7 @@
 """What does the trained path add beyond measured levels and a fixed oscillator?"""
 import argparse
 from collections import defaultdict
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -64,6 +65,8 @@ def assess(codec, sampler, crops):
     for j, crop in enumerate(crops):
         record = sampler.items[crop.index]
         x, p = sampler.tensors([crop], codec.device)
+        signature = hashlib.sha256(x.cpu().numpy())
+        signature.update(p.cpu().numpy())
         noise = torch.randn(x.shape, device=x.device, generator=torch.Generator(
             device=x.device).manual_seed(99173+j))
         s = model.spectrum(x)
@@ -80,7 +83,8 @@ def assess(codec, sampler, crops):
                          rolled=model.synthesize(model.residual(z.roll(z.shape[1]//2, 1),p,noise)),
                          noise=model.synthesize(balance(model, white, p)))
         score = metrics(model, ref, residuals, x, tone, gate)
-        rows.append(dict(source=record["source_sha256"], family=record["family"], style=record["style"],
+        rows.append(dict(source=record["source_sha256"], input_sha256=signature.hexdigest(),
+                         family=record["family"], style=record["style"],
                          start=crop.start-record["start"], reference_rms=float(ref.square().mean().sqrt()),
                          systems=score))
     return rows
