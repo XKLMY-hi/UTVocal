@@ -69,12 +69,16 @@ class HarmonicHead(nn.Module):
         return self.net(condition) - self.orders.log() * 1.5
 
     def oscillator(self, detail, target, strength, rms, quadrature=None):
+        return self.synthesize_partials(self(detail, target), target, strength, rms, quadrature)
+
+    def synthesize_partials(self, log_amp, target, strength, rms, quadrature=None):
+        """Keep the oscillator identical when comparing different magnitude predictors."""
         hz = 440 * torch.exp2(target / 1200)
         freq = hz * self.orders
         fade = ((6500 - freq)/1000).clamp(0, 1)
-        amp = self(detail, target).clamp(-14, 4).exp() * fade
+        amp = log_amp.clamp(-14, 4).exp() * fade
         amp = F.normalize(amp, dim=-1) * rms * math.sqrt(2)
-        length = detail.size(1) * HOP
+        length = log_amp.size(1) * HOP
         phase = phase_track(hz, strength, length) * self.orders
         if quadrature is not None:
             # Interpolate quadratures, avoiding angle wrapping around +/- pi.

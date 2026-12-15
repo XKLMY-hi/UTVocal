@@ -14,6 +14,8 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 当前研发以[数值验证与回归对照](docs/numeric-validation.md)为主。固定模型和素材，按发音、音阶、移调和时长分组。该流程只输出 JSON 指标，无需试听。
 
+[元音可分性与音高解耦实验](docs/decoupling.md)记录了编码读出、解码输入交换、跨音高频谱测量和留出假名验证。实验分支尚未接入默认合成路径。
+
 在安装了 NumPy、SciPy、SoundFile 和 PyTorch 的 Python 环境中，从仓库根目录执行以下命令。这些测试使用合成数据，无需下载声库或权重。
 
 ~~~powershell
