@@ -173,7 +173,7 @@ class Gesture:
         high = ((bins-6000)/1200).clamp(0,1)
         if upper is not None:
             partial = torch.zeros_like(spec.real)
-            partial[...,ac.LIMITS[6]:ac.LIMITS[11]] = upper.index_select(
+            partial[...,ac.LIMITS[6]:ac.LIMITS[11]] = upper[...,-5:].index_select(
                 -1,model.index[ac.LIMITS[6]:ac.LIMITS[11]]-6)
             high = high*(1-partial)
         keep = torch.pow(10.,air.clamp_max(0)*high*(9./20.))

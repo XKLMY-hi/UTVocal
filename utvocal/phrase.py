@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from . import upper_pitch
 from .dsp import HOP, SR, expand
 from .expression import Expression
 from .harmonics import confidence, features, phase_offsets
@@ -98,6 +99,7 @@ class PhraseRenderer:
                     raise ValueError("Wrong analysis mode in cached packet")
                 if isinstance(self.codec,V2Codec) and (
                         (packet.upper_periodic is not None)!=self.codec.retune_upper
+                        or (packet.upper_periodic is not None and packet.upper_periodic.shape[1]!=upper_pitch.DIM)
                         or (packet.upper_share is not None)!=self.codec.split_high):
                     raise ValueError("Mismatched upper-band controls in cached packet")
                 self.cache_hits += 1

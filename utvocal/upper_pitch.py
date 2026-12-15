@@ -9,9 +9,10 @@ from .harmonics import phase_track
 from .v2 import strength
 
 
-VERSION = "utvocal.upper-pitch.v1"
-FIRST, LAST = 6,11
-DIM = LAST-FIRST
+LEGACY_VERSION = "utvocal.upper-pitch.v1"
+VERSION = "utvocal.upper-pitch.v2"
+CROSS,FIRST,LAST = 5,6,11
+LEGACY_DIM,DIM = LAST-FIRST,LAST-CROSS
 N = 2048
 FREQ = fft.rfftfreq(N,1/SR)
 WINDOW = np.hanning(N+1)[:-1]
@@ -46,14 +47,15 @@ def tracked_windows(source,p,frames,chunk):
         yield block,hz[i:i+chunk]
 
 
-def analyze(wave, p, *, chunk=256):
-    """Estimate the periodic fraction separately in five upper bands."""
+def analyze(wave, p, *, chunk=256,first=CROSS,last=LAST):
+    """Estimate periodic power independently in each requested band."""
     source = np.asarray(wave,dtype=np.float32)
-    if not len(p) or source.shape != (len(p)*HOP,) or chunk<1:
+    if (not len(p) or source.shape != (len(p)*HOP,) or chunk<1
+            or not 0 <= first < last <= LAST):
         raise ValueError("Incompatible source length")
     frames = np.lib.stride_tricks.sliding_window_view(np.pad(source,(N-HOP)//2),N)[::HOP]
     out = []
-    edges = np.searchsorted(FREQ,ac.EDGES[FIRST:LAST+1])
+    edges = np.searchsorted(FREQ,ac.EDGES[first:last+1])
     bins = FREQ[edges[0]:edges[-1]]
     for block,hz in tracked_windows(source,p,frames,chunk):
         power = abs(fft.rfft(block*WINDOW))[:,edges[0]:edges[-1]]**2
@@ -69,13 +71,13 @@ def analyze(wave, p, *, chunk=256):
     return np.asarray(fraction*w[:,None],np.float32)
 
 
-def harmonic_lines(target, gate):
+def harmonic_lines(target, gate, *, first=FIRST,last=LAST):
     """Nearest line in each FFT bin. Approximate Hann transform centered on each frame."""
     n = target.shape[1]
     device = target.device
     hz = 440*torch.exp2(target/1200)
     phase = phase_track(hz,gate,n*HOP)[:,HOP//2::HOP]
-    bins = torch.arange(ac.LIMITS[FIRST],ac.LIMITS[LAST],device=device,dtype=torch.float32)
+    bins = torch.arange(ac.LIMITS[first],ac.LIMITS[last],device=device,dtype=torch.float32)
     j = (bins*(SR/FFT)/hz).round().clamp_min(1)
     u = (bins-j*hz*(FFT/SR)).abs()
     # sinc(u)/(1-u^2) analytically continued at one.
@@ -104,7 +106,7 @@ def components(model,p,residual,target,amount,noise):
     original = residual[...,sl]
     tone = shaped(model,harmonic_lines(target,strength(p)),p)
     air = shaped(model,model.spectrum(noise)[...,sl],p)
-    h = amount.index_select(-1,idx).clamp(0,1)
+    h = amount[...,-LEGACY_DIM:].index_select(-1,idx).clamp(0,1)
     return sl,original,tone,air,h
 
 
@@ -126,10 +128,17 @@ def calibrate(model,p,sl,cleaned,mask):
     return cleaned
 
 
+def edit_strength(p,target):
+    # A continuous crossfade spans about two FFT bins at 8 kHz.
+    edit = ((target-p[...,ac.PITCH:ac.PITCH+1]).abs()/24.).clamp(0.,1.)
+    return edit.square()*(3-2*edit)
+
+
 def retune(model,p,residual,target,amount,seed):
     if amount is None:
         return residual
-    if (amount.shape!=(*p.shape[:2],DIM) or target.shape!=(*p.shape[:2],1)
+    if (amount.shape not in ((*p.shape[:2],DIM),(*p.shape[:2],LEGACY_DIM))
+            or target.shape!=(*p.shape[:2],1)
             or residual.shape[:2]!=p.shape[:2]):
         raise ValueError("Invalid upper harmonic control dimensions")
     rng = torch.Generator(device=p.device).manual_seed((seed+3281)%2**64)
@@ -137,8 +146,41 @@ def retune(model,p,residual,target,amount,seed):
     sl,orig,tone,air,h = components(model,p,residual,target,amount,noise)
     cleaned = residual.clone()
     # At the original F0 keep the phase-coherent neural reconstruction.
-    # A continuous crossfade spans about two FFT bins at 8 kHz.
-    edit = ((target-p[...,ac.PITCH:ac.PITCH+1]).abs()/24.).clamp(0.,1.)
-    edit = edit.square()*(3-2*edit)
-    cleaned[...,sl],mask = combine(orig,tone,air,h,edit)
+    cleaned[...,sl],mask = combine(orig,tone,air,h,edit_strength(p,target))
     return calibrate(model,p,sl,cleaned,mask)
+
+
+def crossover(model,audio,p,target,amount,seed):
+    """Correct the sum where the carrier rolls off and neural residual fades in.
+
+    Changing only the residual here leaves two competing harmonic grids. Add
+    just the spectral difference so zero edits and unvoiced audio stay exact.
+    """
+    if amount is None or amount.size(-1)==LEGACY_DIM:
+        return audio
+    sl = slice(ac.LIMITS[CROSS],ac.LIMITS[FIRST])
+    base = model.spectrum(audio)
+    original = base[...,sl]
+    wanted = torch.exp(10*p[...,ac.BANDS][...,CROSS:FIRST])*(FFT*3/16)
+
+    def power(x):
+        return x.abs().square().sum(-1,keepdim=True)
+
+    def normalized(x):
+        return x*(wanted/power(x).clamp_min(1e-8)).sqrt()
+
+    tone = harmonic_lines(target,strength(p),first=CROSS,last=FIRST)
+    rng = torch.Generator(device=p.device).manual_seed((seed+3281)%2**64)
+    noise = torch.randn(audio.shape,device=p.device,generator=rng)
+    air = model.spectrum(noise)[...,sl]
+    weight = amount[...,:1].clamp(0,1)
+    replacement,mask = combine(original,normalized(tone),normalized(air),weight,edit_strength(p,target))
+
+    def apply(value):
+        delta = torch.zeros_like(base)
+        delta[...,sl] = value-original
+        return audio+model.synthesize(delta)
+
+    actual = power(model.spectrum(apply(replacement))[...,sl])
+    gain = ((wanted+1e-10)/(actual+1e-10)).clamp(.25,16.).sqrt()
+    return apply(replacement*(1+mask*(gain-1)))

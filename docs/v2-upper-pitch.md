@@ -39,12 +39,29 @@
 
 不移调时，64 条验证歌声和 16 条程序管音的全频 SC、两个高频区间的 SC、波形 SNR、峰值与原路径逐条相同。若不按移调幅度渐入而直接替换，歌声的 6.5–10 kHz 原调 SC 中位数会从 0.438 增至 0.662。保留原调细节正是采用渐入的原因。
 
+## 交叉过渡带的修正
+
+在交叉带内，谐波支路逐渐衰减，神经残差逐渐增大。两者相加后仍可能包含两个音高网格。因此先按原方法移调 6.5–20 kHz，再在合成结果上换掉 5.5–6.5 kHz 内需要处理的部分。增加 1 个周期比例参数，使用与更高频带相同的目标相位和白噪声，计算修改前后的复谱差，校准能量后只把差值加回波形。关闭移调或输入完全无调时逐采样不变。新包为 `utvocal.upper-pitch.v2`，共 6 个 float32 / 5 ms。读取旧包沿用原行为。启用高频移调的缓存键随版本变化。
+
+[交叉带实验](../experiments/crossover.py)用 `pilot22_200x64` 第 8,000 步，CPU，64 条验证录音各做两次 ±375 音分干预。输入同样为 4,001 个稳定窗。先在每条录音上算两次的均值，再按录音取中位数。能量误差先取绝对值。动态列为无噪声动态信号的目标延迟相关系数。
+
+| 5.6–6.4 kHz | 原网格 | 目标网格 | 能量误差 dB | 动态相关 | 动态功率差 dB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 不改交叉带 | 0.323 | 0.469 | 2.339 | 0.784 | −5.663 |
+| 只校正能量 | 0.362 | 0.461 | 0.612 | 0.781 | −3.064 |
+| 按包络重建谐波 | −0.005 | 0.690 | 0.603 | 0.952 | −1.231 |
+| 带内等权重建谐波 | −0.018 | 0.704 | 0.640 | 0.985 | +0.175 |
+| 直接合成目标旋律 | — | — | — | 0.982 | +0.360 |
+
+选择带内等权。动态误差与网格跟随均改善，代价是 5.1–5.5 kHz 邻带的真实能量误差中位数从 2.814 增至 2.894 dB。6.6–10 kHz 的同项仍为 0.057 dB。全部 64 条录音原调逐样本不变。高频纹理、混合噪声以及低于 5.5 kHz 的移调能量误差仍需单独评估。
+
 ## 复算
 
 ~~~powershell
 $weight = "outputs/v2/pilot21_200x32/best.pt"
 python experiments/high_harmonics.py --checkpoint $weight --data data/v22_corpus --correct --out outputs/check/grid.json
 python experiments/upper_audit.py --checkpoint $weight --data data/v22_corpus --out outputs/check/lag.json
+python experiments/crossover.py --checkpoint outputs/v2/pilot22_200x64/best.pt --data data/v22_corpus --out outputs/check/cross.json
 python -m unittest tests.test_high_harmonics
 ~~~
 

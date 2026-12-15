@@ -64,7 +64,8 @@ class V2Packet:
                 raise ValueError("Invalid upper-band power ratio")
         if self.upper_periodic is not None:
             amount = self.upper_periodic
-            if (self.mode=="material" or amount.shape!=(blocks*4,upper_pitch.DIM)
+            if (self.mode=="material" or amount.shape not in
+                    ((blocks*4,upper_pitch.DIM),(blocks*4,upper_pitch.LEGACY_DIM))
                     or amount.dtype!=np.float32 or not np.isfinite(amount).all()
                     or (amount < 0).any() or (amount > p[:,ac.STRENGTH,None]).any()):
                 raise ValueError("Invalid high-band periodicity")
@@ -79,7 +80,9 @@ class V2Packet:
             if self.upper_share is not None:
                 extra.update(upper_share=self.upper_share, upper_version=bandwidth.VERSION)
             if self.upper_periodic is not None:
-                extra.update(upper_periodic=self.upper_periodic, pitch_version=upper_pitch.VERSION)
+                version = (upper_pitch.VERSION if self.upper_periodic.shape[-1]==upper_pitch.DIM
+                           else upper_pitch.LEGACY_VERSION)
+                extra.update(upper_periodic=self.upper_periodic,pitch_version=version)
             np.savez(file, format=PACKET, frames=self.frames, z=self.z, samples=self.samples,
                      checkpoint=self.checkpoint, mode=self.mode, **extra)
 
@@ -93,12 +96,14 @@ class V2Packet:
             if (("upper_share" in state) != ("upper_version" in state)
                     or ("upper_share" in state and state["upper_version"].item() != bandwidth.VERSION)):
                 raise ValueError("Unsupported upper-band analysis version")
-            if (("upper_periodic" in state) != ("pitch_version" in state)
-                    or ("upper_periodic" in state and state["pitch_version"].item()!=upper_pitch.VERSION)):
+            high = state.get("upper_periodic")
+            versions = {upper_pitch.DIM:upper_pitch.VERSION,upper_pitch.LEGACY_DIM:upper_pitch.LEGACY_VERSION}
+            if ((high is not None)!=("pitch_version" in state) or
+                    (high is not None and (high.ndim!=2 or versions.get(high.shape[1])!=state["pitch_version"].item()))):
                 raise ValueError("Unsupported high-band pitch version")
             packet = cls(state["frames"], state["z"], int(state["samples"].item()),
                          state["checkpoint"].item(), state["mode"].item(), state.get("angles"),
-                         state.get("floor"), state.get("upper_share"), state.get("upper_periodic"))
+                         state.get("floor"),state.get("upper_share"),high)
         packet.validate()
         return packet
 
@@ -188,10 +193,11 @@ class V2Codec:
 
     def render(self,residual,p,target,q,upper,seed=421,*,gesture=None):
         spec = upper_pitch.retune(self.model,p,residual,target,upper,seed)
-        if gesture is None:
-            return self.model.render(spec,p,target,q)
-        spec = gesture.breath(self.model,spec,p,upper,seed)
-        return gesture.finish(self.model.render(spec,p,target,q,gesture=gesture))
+        if gesture is not None:
+            spec = gesture.breath(self.model,spec,p,upper,seed)
+        audio = self.model.render(spec,p,target,q,gesture=gesture)
+        audio = upper_pitch.crossover(self.model,audio,p,target,upper,seed)
+        return audio if gesture is None else gesture.finish(audio)
 
     def residual(self, p, z, seed=421):
         rng = torch.Generator(device=self.device).manual_seed(seed)

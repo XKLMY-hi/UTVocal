@@ -88,6 +88,40 @@ class HarmonicGridTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 open_codec(ckpt,mode="material",retune_upper=True)
 
+    def test_crossover_and_legacy_packet(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            codec = open_codec(self.codec(root),retune_upper=True)
+            src,dst = 225.,289.
+            t = np.arange(SR//2)/SR
+            y = .15*np.sin(2*np.pi*src*t)
+            for j in range(23,31):
+                y += .008*np.sin(2*np.pi*j*src*t+j*j)
+            packet = codec.encode(y)
+            self.assertEqual(packet.upper_periodic.shape,(100,6))
+            legacy = replace(packet,upper_periodic=packet.upper_periodic[:,1:])
+            legacy.save(root/"legacy.npz")
+            old = V2Packet.load(root/"legacy.npz")
+            np.testing.assert_allclose(old.upper_periodic,
+                upper_pitch.analyze(y,packet.frames,first=6),atol=1e-6)
+            np.testing.assert_array_equal(codec.decode(packet),codec.decode(old))
+            # The editor supplies absolute cents. Keep source tracking error
+            # separate from the harmonic-grid synthesis check.
+            shift = 1200*np.log2(dst/440)-packet.frames[:,ac.PITCH]
+            result = codec.decode(packet,shift_cents=shift)
+            idx = frames(packet.frames)
+            out = measure(dict(raw=y,updated=result,old=codec.decode(old,shift_cents=shift)),idx,
+                          np.full(len(idx),src),np.full(len(idx),dst),bands=[(5600,6400)])
+            new = out["updated"]["5600"]
+            self.assertGreater(new["dst"],.8)
+            self.assertLess(abs(new["db"]-out["raw"]["5600"]["db"]),2.)
+            with np.load(root/"legacy.npz",allow_pickle=False) as data:
+                wrong = dict(data)
+            wrong["pitch_version"] = upper_pitch.VERSION
+            np.savez(root/"wrong.npz",**wrong)
+            with self.assertRaisesRegex(ValueError,"pitch version"):
+                V2Packet.load(root/"wrong.npz")
+
     def test_unvoiced_and_cached_ust(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
