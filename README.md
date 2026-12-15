@@ -58,7 +58,7 @@ python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --ex
 | 声库与角色身份 | [音色表示](docs/timbre-architecture.md) · [编码器训练与解耦](docs/timbre-training.md) |
 | 歌声生成 | [混合声学表示](docs/acoustic-representation.md) · [神经音频编解码器](docs/neural-codec.md) |
 | 编辑器与数据 | [UTvTU 接入及素材候选](docs/utvtu-integration.md) |
-| 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) |
+| 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) · [24,000 步规模试验](docs/v2-scale.md) |
 | 首次预训练 | [数据重建、训练和恢复](docs/pretrain.md) · [FP32 配方](recipes/pretrain.json) · [复核程序](experiments/review_pretrain.py) |
 | 移调与带宽 | [音高检测](docs/periodicity.md) · [带宽校正](docs/v2-bandwidth.md) · [高次谐波](docs/v2-upper-pitch.md) · [混合噪声](docs/v2-noise.md) |
 | 身份和元音验证 | [V1 误差定位](docs/decoupling.md) · [包络插值](docs/v2-envelope.md) · [跨音区与缺元音](docs/v2-transfer.md) · [真实高音](docs/v2-high-vowels.md) |
