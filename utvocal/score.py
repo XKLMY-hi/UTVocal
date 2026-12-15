@@ -1,6 +1,8 @@
 """Single-track UST input, Japanese CV/VCV resolution and layout."""
 from dataclasses import dataclass, replace
 from pathlib import Path
+import hashlib
+import json
 import math
 import re
 
@@ -22,6 +24,12 @@ class Note:
 class Score:
     notes: tuple[Note, ...]
     samples: int
+
+
+def score_key(score):
+    # Sample timing and lyrics determine correspondence. Pitch edits are separate.
+    value = [SR, score.samples, [[n.lyric, n.midi, n.start, n.end] for n in score.notes]]
+    return hashlib.sha256(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf8")).hexdigest()
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,6 @@ The trajectories are intentionally explicit. The signal-processing response is
 a testable starting point, not a perceptual model of glottal physiology.
 """
 from dataclasses import dataclass
-import hashlib
 import json
 import math
 
@@ -13,19 +12,13 @@ import torch
 
 from . import analysis_v2 as ac
 from .dsp import FFT,HOP,SR,expand
+from .score import score_key
 from .v2 import interpolate,strength
 
 
 FORMAT = "utvocal.expression.v1"
 NAMES = ("tension","effort","pressure","gender","breath")
 TENSION,EFFORT,PRESSURE,GENDER,BREATH = range(len(NAMES))
-
-
-def score_key(score):
-    # Sample timing and lyrics determine correspondence. Preserve edits to F0
-    # in a separate layer. Path names, original bytes and encoding are irrelevant.
-    value = [SR,score.samples,[[n.lyric,n.midi,n.start,n.end] for n in score.notes]]
-    return hashlib.sha256(json.dumps(value,separators=(",",":"),ensure_ascii=False).encode("utf8")).hexdigest()
 
 
 def template(score):

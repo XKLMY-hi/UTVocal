@@ -18,6 +18,7 @@ import torch
 from torch import nn
 
 from experiments import prepare_pitch as prep
+from experiments.performance_data import split
 from utvocal import tuning
 from utvocal.dsp import HOP, SR
 from utvocal.pretrain import nitech
@@ -41,13 +42,6 @@ class Song:
 
     def measure(self, curve):
         return .5*(curve[self.rows]+curve[self.rows+1])
-
-
-def split():
-    ids = np.array([s[-3:] for s in nitech.KEYS])
-    order = np.random.default_rng(1821).permutation(ids)
-    return dict(train=sorted(order[:19].tolist()),valid=sorted(order[19:25].tolist()),
-                test=sorted(order[25:].tolist()))
 
 
 def song(name, grid, f0, samples, categories):

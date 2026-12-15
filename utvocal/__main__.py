@@ -60,9 +60,20 @@ def score_command(args, parser):
 
     dst = args.destination
     expected = ".wav" if args.action == "render" else ".json"
-    if dst.suffix.lower()!=expected or (args.action!='expressions' and dst.resolve().is_relative_to(args.bank.resolve())):
+    if (dst.suffix.lower()!=expected or
+            (hasattr(args, "bank") and dst.resolve().is_relative_to(args.bank.resolve()))):
         parser.error(f"Write a {expected} file outside the voicebank")
     score = read_ust(args.score, args.ust_encoding)
+    if args.action == "attacks":
+        from .articulation import Timing
+        from .provenance import sha256
+        landmarks = Timing.load(args.model).preview(score)
+        landmarks["model_sha256"] = sha256(args.model)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with dst.open("x", encoding="utf8") as stream:
+            json.dump(landmarks, stream, indent=2, allow_nan=False)
+        print(len(landmarks["notes"]), "attacks, sample indices relative to score zero")
+        return
     if args.action=="expressions":
         from .expression import template
         dst.parent.mkdir(parents=True,exist_ok=True)
@@ -134,6 +145,11 @@ def main(argv=None):
     expr.add_argument("score",type=Path)
     expr.add_argument("destination",type=Path)
     expr.add_argument("--ust-encoding")
+    attacks = sub.add_parser("attacks", help="Predict first onset and nucleus times from a Japanese UST")
+    attacks.add_argument("model", type=Path)
+    attacks.add_argument("score", type=Path)
+    attacks.add_argument("destination", type=Path)
+    attacks.add_argument("--ust-encoding")
     for action in ("plan", "render"):
         cmd = sub.add_parser(action, help="Prepare pitch JSON or sing a single-track UST phrase")
         cmd.add_argument("bank", type=Path)
@@ -183,7 +199,7 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
-    if args.action in ("plan","render","expressions"):
+    if args.action in ("plan","render","expressions","attacks"):
         try:
             return score_command(args, parser)
         except (ValueError, OSError) as error:
