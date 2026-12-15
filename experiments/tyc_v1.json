@@ -1,0 +1,10 @@
+{
+  "name": "tyc_v1",
+  "base_sha256": "c48b88c1c7993a89438343b3597e324b3f1fb870576d1a7287a9d59d9dbd85b9",
+  "head_sha256": "5ded99b1c7fa66e476bc9b1b47dc3fbf9ac9b70c2e285b880001266671a6e32f",
+  "layers_midi": {"_B3": 59, "_D#4": 63, "_G4": 67, "_B4": 71, "強": 67, "弱": 69, "深": 62, "明": 67},
+  "vowels": "あいうえお",
+  "consonant_vowels": "かきくけこ",
+  "offsets_cents": [-1200, -700, -400, -100, 0, 100, 400, 700, 1200],
+  "length_ratios": [0.25, 0.5, 1, 2, 4, 8]
+}

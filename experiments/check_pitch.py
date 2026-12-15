@@ -17,15 +17,17 @@ from utvocal.inference import LocalCodec, load_audio
 from utvocal.provenance import sha256
 
 
-def track(audio):
-    """Independent detector: 50 ms windows at 10 ms intervals, 80 to 800 Hz."""
+def track(audio, *, max_hz=800):
+    """Independent detector: 50 ms windows at 10 ms intervals, default 80 to 800 Hz."""
+    if not 80 < max_hz < SR//2:
+        raise ValueError("Invalid detector range")
     size = SR // 20
     frames = np.lib.stride_tricks.sliding_window_view(audio, size)[::2*HOP].astype(float)
     frames -= frames.mean(1, keepdims=True)
     # Normalize each overlapping pair by the sum of its own two energies.
     corr = np.fft.irfft(abs(np.fft.rfft(frames, n=2*size))**2)
     energy = np.pad(np.cumsum(frames**2, axis=1), ((0, 0), (1, 0)))
-    lag = np.arange(SR//800-1, SR//80+2)
+    lag = np.arange(int(SR/max_hz)-1, SR//80+2)
     denom = energy[:, size-lag] + energy[:, -1:] - energy[:, lag]
     n = 2*corr[:, lag] / np.maximum(denom, 1e-12)
     local = np.where((n[:, 1:-1] > n[:, :-2]) & (n[:, 1:-1] >= n[:, 2:]), n[:, 1:-1], 0)
