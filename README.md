@@ -4,20 +4,22 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 ## 当前进度
 
-项目处于原型验证阶段。仓库包含技术设计、时间轴转换测试和解码器性能实验。尚无训练完成的模型，暂时无法从乐谱生成歌声。
+本地已跑通 48 kHz 录音的条件编码、GPU 训练、CPU 加载和波形重建。当前实验需要输入真实音频，尚不能从声库和乐谱生成歌声。参见[首轮训练与复现说明](docs/phase0.md)。
 
 首轮验证以日语 CV、VCV、零散采样和已有发音设计的无生物音源为主。GPU 档的目标是预处理和音高预测完成后，两秒内生成完整的五秒乐句。CPU 档保留本地离线合成能力。
 
 ## 运行现有实验
 
-在安装了 NumPy、SciPy 和 PyTorch 的 Python 环境中，从仓库根目录执行以下命令。两个实验均使用合成测试数据，无需下载声库或权重。
+在安装了 NumPy、SciPy、SoundFile 和 PyTorch 的 Python 环境中，从仓库根目录执行以下命令。这些测试使用合成数据，无需下载声库或权重。
 
 ~~~powershell
 python experiments/utvtu_timeline.py
+python experiments/test_phase0.py
 python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 ~~~
 
 - [时间轴测试](experiments/utvtu_timeline.py)检查变速、前导时间、音高单位和 48 kHz 到 44.1 kHz 的转换。测试独立运行，不启动 UTvTU。
+- [编解码测试](experiments/test_phase0.py)检查声学分析、神经网络梯度、数据完整性和重复评估。
 - [解码器计时](experiments/codec_budget.py)使用随机权重，报告五秒波形的解码延迟。完整合成速度和音质仍需单独验证。
 
 ## 设计文档

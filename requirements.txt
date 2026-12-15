@@ -1,0 +1,5 @@
+# Tested on Windows x64 with Python 3.12. Install the desired PyTorch build first.
+torch==2.7.1
+numpy==1.26.4
+scipy==1.17.1
+soundfile==0.14.0
