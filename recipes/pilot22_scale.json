@@ -1,0 +1,23 @@
+{
+  "model": {
+    "width": 192,
+    "depth": 6,
+    "latent": 256,
+    "encoder_depth": 3,
+    "tokens_per_block": 4,
+    "synthesis": "anchored",
+    "condition_encoder": true
+  },
+  "purpose": "pilot",
+  "population": "with_nitech",
+  "steps": 24000,
+  "batch": 12,
+  "blocks": 48,
+  "warmup": 600,
+  "validation_every": 1000,
+  "save_every": 500,
+  "per_family": 36,
+  "lr": 0.0008,
+  "seed": 6347,
+  "split_high": true
+}
