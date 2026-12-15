@@ -97,7 +97,7 @@ def observe(renderer, phrase, count, midi, shift):
     return stats, note
 
 
-def evaluate(renderer, profile, plain):
+def evaluate(renderer, profile, plain=None):
     rows, sources, recon, retrieval = [], [], [], []
     vowels = profile["vowels"]
     consonants = profile["consonant_vowels"]
@@ -119,10 +119,12 @@ def evaluate(renderer, profile, plain):
                                 pre=pre, consonant_ms=entry["consonant_ms"], native=native))
             descriptors["input"].append(descriptor(raw[pre:]))
             packet = renderer.codec.encode(raw)
-            base = plain.decode(packet)
-            locked = renderer.codec.decode(packet)
-            recon.append(dict(alias=alias, layer=suffix, base=band_metrics(raw, base),
-                              locked=band_metrics(raw, locked)))
+            current = band_metrics(raw, renderer.codec.decode(packet))
+            if plain is not None:
+                recon.append(dict(alias=alias, layer=suffix, base=band_metrics(raw, plain.decode(packet)),
+                                  locked=current))
+            else:
+                recon.append(dict(alias=alias, layer=suffix, v2=current))
             for ratio in profile["length_ratios"]:
                 count = round(native*ratio)
                 note = Note("?"+alias, midi, pre+REST, pre+REST+count)
@@ -157,7 +159,7 @@ def aggregate(report):
     out["cells"] = {k: summarize(v) for k, v in cells.items()}
     out["reconstruction"] = {}
     pairs = report["reconstruction"]
-    for model in ("base", "locked"):
+    for model in (k for k in pairs[0] if k not in ("alias", "layer")):
         out["reconstruction"][model] = {
             k: float(np.median([r[model][k] for r in pairs if r[model][k] is not None]))
             for k in pairs[0][model] if any(r[model][k] is not None for r in pairs)}
