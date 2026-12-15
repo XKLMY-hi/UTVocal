@@ -24,10 +24,15 @@ def score_command(args, parser):
     if dst.suffix.lower() != expected or dst.resolve().is_relative_to(args.bank.resolve()):
         parser.error(f"Write a {expected} file outside the voicebank")
     score = read_ust(args.score, args.ust_encoding)
+    tuner = None
+    if args.tuner:
+        from .tuning import Tuner
+        tuner = Tuner.load(args.tuner)
     if args.action == "plan":
         units = layout(score, scan(args.bank, args.encoding))
         lead = max(0, -units[0].start)
-        pitch = pitch_plan(units, score.samples, lead, flat=args.flat)
+        pitch = (pitch_plan(units, score.samples, lead, flat=args.flat) if tuner is None
+                 else tuner.predict(units, score.samples, lead))
         dst.parent.mkdir(parents=True, exist_ok=True)
         with dst.open("x", encoding="utf8") as f:
             json.dump(pitch.tolist(), f, allow_nan=False)
@@ -41,10 +46,10 @@ def score_command(args, parser):
 
     torch.set_num_threads(4)
     codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head, mode=args.mode)
-    if args.mode == "material" and args.pitch:
-        parser.error("Unpitched material preserves its resonances. Omit --pitch or use --mode auto.")
+    if args.mode == "material" and (args.pitch or tuner):
+        parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
     renderer = PhraseRenderer(args.bank, codec, args.cache, encoding=args.encoding)
-    phrase = renderer.prepare(score, flat=args.flat)
+    phrase = renderer.prepare(score, flat=args.flat, tuner=tuner)
     pitch = curve(args.pitch, None, parser)
     if args.device == "cuda":
         torch.cuda.synchronize()
@@ -74,6 +79,7 @@ def main(argv=None):
         cmd.add_argument("--ust-encoding", help="UST text encoding")
         tuning = cmd.add_mutually_exclusive_group()
         tuning.add_argument("--flat", action="store_true", help="Disable rule-based transitions and vibrato")
+        tuning.add_argument("--tuner", type=Path, help="Optional score-to-pitch model JSON, before manual edits")
         if action == "render":
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")

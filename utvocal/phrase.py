@@ -125,11 +125,14 @@ class PhraseRenderer:
         self.sources[key] = source
         return source
 
-    def prepare(self, score: Score, *, flat=False):
+    def prepare(self, score: Score, *, flat=False, tuner=None):
+        if tuner is not None and (flat or getattr(self.codec, "mode", None)=="material"):
+            raise ValueError("The pitch predictor requires pitched notes and a non-flat plan")
         units = layout(score, self.report)
         lead = max(0, -units[0].start)
         sources = tuple(self._prepare_source(unit.entry) for unit in units)
-        pitch = pitch_plan(units, score.samples, lead, flat=flat)
+        pitch = (pitch_plan(units, score.samples, lead, flat=flat) if tuner is None
+                 else tuner.predict(units, score.samples, lead))
         return Phrase(units, sources, lead, score.samples+lead, pitch)
 
     def _render_unit(self, unit, source, pitch, start):

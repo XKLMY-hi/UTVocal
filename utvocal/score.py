@@ -147,7 +147,7 @@ def layout(score, report):
     return tuple(rows)
 
 
-def pitch_plan(units, samples, lead, *, flat=False):
+def pitch_plan(units, samples, lead, *, flat=False, vibrato=True):
     """Rule-based preview, in cents relative to A4, at centers of 5 ms frames."""
     t = (np.arange((samples+lead+HOP-1)//HOP)+.5)*HOP - lead
     starts = np.array([u.note.start for u in units])
@@ -162,7 +162,7 @@ def pitch_plan(units, samples, lead, *, flat=False):
             mask = np.abs(t-note.start) < width
             pos = .5 + .5*(t[mask]-note.start)/width
             result[mask] = cents[i-1] + (cents[i]-cents[i-1])*pos**2*(3-2*pos)
-        if not flat and note.end-note.start >= .45*SR:
+        if not flat and vibrato and note.end-note.start >= .45*SR:
             sec = (t-note.start)/SR
             taper = np.clip((sec-.25)/.2, 0, 1)*np.clip((note.end-t)/(.1*SR), 0, 1)
             result += 19*np.sin(2*np.pi*5.3*sec)*taper

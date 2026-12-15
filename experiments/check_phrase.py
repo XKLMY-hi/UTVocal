@@ -19,6 +19,7 @@ from utvocal.inference import open_codec
 from utvocal.phrase import PhraseRenderer
 from utvocal.provenance import sha256
 from utvocal.score import read_ust
+from utvocal.tuning import Tuner
 
 
 def measure(phrase, audio):
@@ -51,6 +52,9 @@ def main():
     parser.add_argument("--score", type=Path, default=Path("examples/sora.ust"))
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--pitch-head", type=Path, help="Required for V1")
+    parser.add_argument("--tuner", type=Path, help="Optional offline score-to-pitch model")
+    parser.add_argument("--expected-pitch", type=Path, help="Verify the JSON exported by 'utvocal plan'")
+    parser.add_argument("--mode", choices=("auto","mixed"), default="auto")
     parser.add_argument("--metrics-only", action="store_true", help="Write only the JSON report")
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
@@ -62,17 +66,34 @@ def main():
     torch.set_num_threads(4)
     start = time.perf_counter()
     score = read_ust(args.score)
-    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head)
+    codec = open_codec(args.checkpoint, args.device, pitch_head=args.pitch_head, mode=args.mode)
     renderer = PhraseRenderer(args.bank, codec, args.cache)
-    phrase = renderer.prepare(score)
+    tuner = Tuner.load(args.tuner) if args.tuner else None
+    phrase = renderer.prepare(score, tuner=tuner)
     if args.device == "cuda":
         torch.cuda.synchronize()
     report = dict(device=args.device, torch=str(torch.__version__), samples=phrase.samples,
                   leading_samples=phrase.lead, setup_s=time.perf_counter()-start,
                   cached=renderer.cache_hits, score=sha256(args.score), base=codec.checkpoint,
+                  tuner=sha256(args.tuner) if args.tuner else None, mode=args.mode,
                   head=sha256(args.pitch_head) if args.pitch_head else None,
                   source_hashes={str(p.relative_to(renderer.bank)):v
                                                              for p,v in renderer.files.items()})
+    if args.expected_pitch:
+        expected = np.asarray(json.loads(args.expected_pitch.read_text(encoding="utf8")),np.float32)
+        np.testing.assert_allclose(phrase.pitch,expected,atol=.001,rtol=0.)
+        report["plan_sha256"] = sha256(args.expected_pitch)
+    if tuner:
+        tuning_times = []
+        for i in range(5+args.runs):
+            start = time.perf_counter()
+            predicted = tuner.predict(phrase.units,score.samples,phrase.lead)
+            elapsed = 1000*(time.perf_counter()-start)
+            np.testing.assert_array_equal(predicted,phrase.pitch)
+            if i>=5:
+                tuning_times.append(elapsed)
+        report["tuning_ms"] = dict(runs=len(tuning_times),p50=float(np.median(tuning_times)),
+                                   p95=float(np.percentile(tuning_times,95)),max=max(tuning_times))
     if args.device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     times = []
