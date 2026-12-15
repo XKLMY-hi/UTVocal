@@ -66,17 +66,23 @@ class Objective(nn.Module):
     @torch.no_grad()
     def validation(self, model, wave, p, seed):
         rng = torch.Generator(device=wave.device).manual_seed(seed)
-        z = model.encode(wave, p)
+        source = model.spectrum(wave)
+        z = model.encode_spectrum(source, p)
+        reference = model.synthesize(source*model.support(p))
         noise = torch.randn(wave.shape, generator=rng, device=wave.device)
-        tone = model.carrier(p, p[..., PITCH:PITCH+1])
+        q = model.carrier.quadrature(model.carrier.analyze_phase(wave, p))
+        tone = model.carrier(p, p[..., PITCH:PITCH+1], q)
         gate = F.interpolate(silence_gate(p).transpose(1, 2), size=wave.shape[1],
                              mode="linear", align_corners=False).squeeze(1)
         results = {}
         for name, latent in (("full", z), ("muted", torch.zeros_like(z))):
-            y = (model.synthesize(model.residual(latent, p, noise))+tone)*gate
+            residual = model.synthesize(model.residual(latent, p, noise))
+            y = (residual+tone)*gate
             sc, log = self.spectral(y, wave)
             energy = self.energy(model, y, wave)
             results[name] = sc+log+.5*energy
+            rsc, rlog = self.spectral(residual, reference)
+            results["residual_"+name] = rsc+rlog+.5*self.energy(model, residual, reference)
             if name == "full":
                 results.update(convergence=sc, log=log, bands=energy, peak=y.abs().max())
         return results

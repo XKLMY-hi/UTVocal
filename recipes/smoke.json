@@ -3,7 +3,9 @@
     "width": 64,
     "depth": 2,
     "latent": 32,
-    "encoder_depth": 1
+    "encoder_depth": 1,
+    "tokens_per_block": 2,
+    "synthesis": "anchored"
   },
   "purpose": "smoke",
   "steps": 24,

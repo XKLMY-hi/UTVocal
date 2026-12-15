@@ -10,6 +10,7 @@ import torch
 from experiments.check_pitch import track
 from utvocal.dsp import SR
 from utvocal.inference import open_codec
+from utvocal import resampling
 from utvocal.phrase import PhraseRenderer
 from utvocal.runtime_v2 import V2Codec, V2Packet
 from utvocal.score import Note, Score
@@ -58,6 +59,48 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(packet.frames[:, -1].any())
         silent = self.codec.encode(np.zeros_like(self.samples))
         self.assertFalse(self.codec.decode(silent).any())
+
+    def test_anchored_phase_and_tokens(self):
+        for tokens in (1, 2, 4):
+            cfg = ModelConfig(width=32, depth=1, encoder_depth=1, synthesis="anchored",
+                              tokens_per_block=tokens)
+            model = EditableCodec(cfg)
+            ckpt = self.root/f"anchors-{tokens}.pt"
+            torch.save(dict(format=FORMAT, step=0, model=model.state_dict(),
+                            provenance=dict(recipe=dict(model=dataclasses.asdict(cfg)),
+                                            resampler=resampling.VERSION)), ckpt)
+            codec = open_codec(ckpt)
+            packet = codec.encode(self.samples)
+            self.assertEqual(packet.angles.shape, (25, 16))
+            self.assertEqual(packet.z.shape, (25, 32))
+            path = self.root/f"a-{tokens}.npz"
+            packet.save(path)
+            y = codec.decode(packet)
+            np.testing.assert_array_equal(codec.decode(V2Packet.load(path)), y)
+            self.assertLess(np.mean((self.samples[2400:-2400]-y[2400:-2400])**2), 1e-4)
+            shifted = codec.decode(packet, shift_cents=700.)
+            self.assertLess(abs(np.nanmedian(track(shifted))-215*2**(7/12)), 1.)
+            with self.assertRaises(ValueError):
+                codec.decode(dataclasses.replace(packet, angles=None))
+            with self.assertRaises(ValueError):
+                dataclasses.replace(packet, angles=np.full_like(packet.angles, np.nan)).validate()
+            material = open_codec(ckpt, mode="material")
+            noise = material.encode(self.samples)
+            self.assertIsNone(noise.angles)
+            self.assertTrue(np.isfinite(material.decode(noise)).all())
+            silent = codec.encode(np.zeros(49, np.float32))
+            np.testing.assert_array_equal(codec.decode(silent), np.zeros(49))
+            bank = self.root/f"bank-{tokens}"
+            bank.mkdir()
+            sf.write(bank/"v.wav", self.samples, SR)
+            (bank/"oto.ini").write_text("v.wav=あ,0,32,0,12,2\n", encoding="utf8")
+            renderer = PhraseRenderer(bank, codec)
+            phrase = renderer.prepare(Score((Note("あ", 69, 0, 38400),), 38400), flat=True)
+            self.assertLess(abs(np.nanmedian(track(renderer.render(phrase)))-440), .5)
+        for options in (dict(tokens_per_block=3), dict(tokens_per_block=2, latent=31),
+                        dict(synthesis="unknown")):
+            with self.assertRaises(ValueError):
+                ModelConfig(**options)
 
     def test_render_edit_and_cache(self):
         bank = self.root/"test"

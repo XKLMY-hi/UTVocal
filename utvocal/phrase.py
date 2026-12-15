@@ -31,6 +31,7 @@ class V2Source:
     samples: int
     controls: torch.Tensor
     residual: torch.Tensor
+    quadrature: torch.Tensor | None
 
 
 @dataclass(frozen=True)
@@ -108,7 +109,7 @@ class PhraseRenderer:
         packet = self._packet(self.bank/key[0], key[1], key[2])
         if isinstance(self.codec, V2Codec):
             p, z = self.codec.tensors(packet)
-            source = V2Source(packet.samples, p, self.codec.residual(p, z))
+            source = V2Source(packet.samples, p, self.codec.residual(p, z), self.codec.quadrature(packet))
             self.sources[key] = source
             return source
         model, head, device = self.codec.model, self.codec.head, self.codec.device
@@ -152,7 +153,8 @@ class PhraseRenderer:
         # Keep the residual complex bins intact to avoid phase cancellation on consonants.
         residual = source.residual.index_select(1, pos.round().long())
         if isinstance(source, V2Source):
-            audio = self.codec.model.render(residual, warp(source.controls), cents)
+            q = None if source.quadrature is None else warp(source.quadrature)
+            audio = self.codec.model.render(residual, warp(source.controls), cents, q)
         else:
             level = warp(source.level)
             voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),

@@ -57,14 +57,14 @@ def open_bank(archive):
         yield root, inventory
 
 
-def recordings(archive):
+def recordings(archive, *, resampler=None):
     with open_bank(archive) as (bank, inventory):
         aliases = Counter((r["wav"], r["start_sample"], r["end_sample"]) for r in inventory["entries"])
         if len(aliases) != 86:
             raise ValueError("Untested alias grouping")
         for (wav, start, stop), count in sorted(aliases.items()):
             path = bank/wav
-            x = load_audio(path, start=start, stop=stop)
+            x = load_audio(path, start=start, stop=stop, resampler=resampler)
             yield dict(family=wav.split("/")[0], source=sha256(path), aliases=count), x
 
 
@@ -168,8 +168,10 @@ if __name__ == "__main__":
     rows = [assess(row, wave, codec, auto, base) for row, wave in fixtures()]
     if args.archive:
         print(AUTHORS, flush=True)
-        rows.extend(assess(row, wave, codec, auto, base) for row, wave in recordings(args.archive))
+        rows.extend(assess(row, wave, codec, auto, base)
+                    for row, wave in recordings(args.archive, resampler=codec.resampler))
     info = dict(checkpoint=codec.checkpoint, step=codec.step, base=base.checkpoint if base else None,
+                common_resampler=codec.resampler,
                 device=args.device, torch=str(torch.__version__), numpy=np.__version__,
                 credits=AUTHORS if args.archive else None, archive=ANNE if args.archive else None,
                 summary=summarize(rows), cases=rows)

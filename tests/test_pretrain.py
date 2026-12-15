@@ -84,7 +84,8 @@ class CorpusTests(unittest.TestCase):
                                np.log(10)*crops[0].gain_db/100, places=6)
 
     def test_exact_resume(self):
-        cfg = runner.Recipe(model=ModelConfig(width=32, depth=1, encoder_depth=1), purpose="smoke",
+        cfg = runner.Recipe(model=ModelConfig(width=32, depth=1, encoder_depth=1,
+                                             synthesis="anchored", tokens_per_block=2), purpose="smoke",
                             steps=4, warmup=1, batch=1, blocks=8, validation_every=2, save_every=2,
                             per_family=1, accumulate=2)
         def run(name, **options):

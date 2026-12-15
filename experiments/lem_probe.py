@@ -21,6 +21,7 @@ import torch
 from experiments.check_pitch import track
 from experiments.numeric_audit import PROFILE, descriptor, pitch_stats
 from utvocal import analysis_v2 as ac
+from utvocal import resampling
 from utvocal.dsp import HOP, SR
 from utvocal.inference import LocalCodec
 from utvocal.provenance import sha256
@@ -42,7 +43,7 @@ QUERY = ("_na_nya_da_hha_ma_ba_d", "_gi_si_tsi_ti_shi_ni_ch", "_su_tsu_shu_tu_nu
 CENTER = 12*4*HOP
 
 
-def index(row):
+def index(row, all_refs=False):
     if row["language"] != "ja" or row["recording_key"] not in QUERY+REFERENCE:
         return None
     if (row["split"] != "train" or row["licence"] != "CC-BY-4.0" or row["synthetic"]
@@ -53,7 +54,7 @@ def index(row):
         raise ValueError("Expected a sustained pitch")
     note = next(iter(notes))
     ref = row["recording_key"] in REFERENCE
-    if note not in NOTES or ref and note != TARGET:
+    if note not in NOTES or ref and not all_refs and note != TARGET:
         return None
     key = (REFERENCE if ref else QUERY).index(row["recording_key"])
     return ("ref" if ref else "query", COLORS.index(row["speaker"]), key, NOTES.index(note))
@@ -71,8 +72,10 @@ def centers(row, vowel):
     return np.rint((durations.cumsum()-.5*durations)[mask]*SR).astype(int)
 
 
-def inputs(path):
+def inputs(path, *, all_refs=False, resampler=None):
     import pyarrow.parquet as pq
+    if resampler not in (None, resampling.VERSION):
+        raise ValueError("Unexpected resampler")
     if sha256(path) != SHA:
         raise ValueError("Expected pinned organic Parquet release")
     source = pq.ParquetFile(path)
@@ -84,17 +87,22 @@ def inputs(path):
     i = 0
     for batch in source.iter_batches(columns=fields, batch_size=128, use_threads=False):
         for row in batch.to_pylist():
-            key = index(row)
+            key = index(row, all_refs)
             if key:
                 plan[i] = key, centers(row, VOWELS[key[2]])
             i += 1
-    if len(plan) != 120 or len({key for key,_ in plan.values()}) != 120:
-        raise ValueError("Expected 15 reference and 105 disjoint query recordings")
+    expected = 210 if all_refs else 120
+    if len(plan) != expected or len({key for key,_ in plan.values()}) != expected:
+        raise ValueError("Incomplete crossed panel")
     result = {}
     seen = set()
     i = 0
-    for batch in source.iter_batches(columns=["audio"], batch_size=16, use_threads=False):
+    bounds = np.cumsum([0]+[source.metadata.row_group(k).num_rows for k in range(source.num_row_groups)])
+    groups = sorted({int(np.searchsorted(bounds, k, side="right")-1) for k in plan})
+    starts = iter(i for group in groups for i in range(bounds[group], bounds[group+1]))
+    for batch in source.iter_batches(columns=["audio"], batch_size=16, row_groups=groups, use_threads=False):
         for k in range(len(batch)):
+            i = next(starts)
             if i in plan:
                 key, mid = plan[i]
                 raw = batch.column(0)[k].as_py()["bytes"]
@@ -105,14 +113,11 @@ def inputs(path):
                 if h in seen:
                     raise ValueError("Repeated audio in crossed panel")
                 seen.add(h)
-                wave = resample_poly(wave, SR, rate)
+                wave = resampling.to_48k(wave, rate) if resampler else resample_poly(wave, SR, rate)
                 windows = np.stack([wave[b-CENTER//2:b+CENTER//2] for b in mid])
                 if windows.shape != (6, CENTER):
                     raise ValueError("Clipped phone")
                 result[key] = windows
-            i += 1
-        if i > max(plan):
-            break
     if result.keys() != {key for key,_ in plan.values()}:
         raise ValueError("Missing waveform")
     return result
@@ -142,7 +147,9 @@ def v1_render(codec, waves):
 def v2_render(codec, waves):
     p = torch.tensor(np.stack([ac.analyze(w) for w in waves]), device=codec.device)
     model = codec.model
-    z = model.encode(torch.tensor(waves, device=codec.device), p)
+    x = torch.tensor(waves, device=codec.device)
+    z = model.encode(x, p)
+    q = model.carrier.quadrature(model.carrier.analyze_phase(x, p))
     noise = torch.randn((1, CENTER), device=codec.device,
                         generator=torch.Generator(device=codec.device).manual_seed(421)).expand(len(p), -1)
     target = torch.full_like(p[..., :1], -1200.)
@@ -150,9 +157,13 @@ def v2_render(codec, waves):
     fixed_z = z[NOTES.index(TARGET):NOTES.index(TARGET)+1].expand_as(z)
     params = fixed.clone()
     params[..., ac.ENV] = p[..., ac.ENV]
-    return {k:model.decode(code, controls, noise, target).cpu().numpy()
-            for k, code, controls in [("v2", z, p), ("z_swap", z, fixed),
-                                      ("envelope_swap", fixed_z, params)]}
+    static_q = q[NOTES.index(TARGET):NOTES.index(TARGET)+1].expand_as(q) if q is not None else None
+    modes = [("v2", z, p, q), ("z_swap", z, fixed, static_q),
+             ("envelope_swap", fixed_z, params, static_q)]
+    if q is not None:
+        modes.append(("phase_swap", fixed_z, fixed, q))
+    return {k:model.decode(code, controls, noise, target, quadrature=angle).cpu().numpy()
+            for k, code, controls, angle in modes}
 
 
 def score(signals, refs, color, vowel, kind):
@@ -220,11 +231,12 @@ if __name__ == "__main__":
         if (sha256(args.base), sha256(args.head)) != (profile["base_sha256"], profile["head_sha256"]):
             parser.error("Frozen V1 weights changed")
         base = LocalCodec(args.base, args.device, pitch_head=args.head)
-    takes = inputs(args.parquet)
+    takes = inputs(args.parquet, resampler=codec.resampler)
     rows = measure(takes, codec, base)
     info = dict(credit="wik_wav, CC BY 4.0. Japanese excerpts resampled, crossed and scored.",
                 url=SOURCE, revision=REV, parquet_sha256=SHA, source_notes=NOTES, target=TARGET,
                 checkpoint=codec.checkpoint, step=codec.step, base=base.checkpoint if base else None,
+                common_resampler=codec.resampler,
                 device=args.device, torch=str(torch.__version__), numpy=np.__version__,
                 summary=summarize(rows), cases=rows)
     args.out.parent.mkdir(parents=True, exist_ok=True)

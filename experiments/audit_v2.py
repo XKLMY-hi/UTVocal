@@ -32,8 +32,10 @@ def controlled(codec):
     for peaks in PEAKS:
         for tilt in TILTS:
             for seed in SEEDS:
-                pairs = [codec.tensors(codec.encode(fixture(f, peaks, tilt, seed))) for f in F0]
+                packets = [codec.encode(fixture(f, peaks, tilt, seed)) for f in F0]
+                pairs = [codec.tensors(packet) for packet in packets]
                 p, z = (torch.cat(parts) for parts in zip(*pairs))
+                q = torch.cat([codec.quadrature(a) for a in packets]) if packets[0].angles is not None else None
                 noise = torch.randn(1, p.shape[1]*HOP, device=codec.device,
                                     generator=torch.Generator(device=codec.device).manual_seed(421))
                 noise = noise.expand(len(p), -1)
@@ -51,12 +53,16 @@ def controlled(codec):
                     source_pitch[..., PITCH] = p[..., PITCH]
                     fixed_z = z[i:i+1].expand_as(z)
                     # Same ordered donors and phase seed, the target is the anchor.
-                    for key, params, code in [("all", p, z), ("only_Z", fixed, z),
-                                              ("only_A_env", env, fixed_z),
-                                              ("only_source_F0", source_pitch, fixed_z),
-                                              ("control", fixed, fixed_z)]:
+                    static_q = q[i:i+1].expand_as(q) if q is not None else None
+                    variants = [("all", p, z, q), ("only_Z", fixed, z, static_q),
+                                ("only_A_env", env, fixed_z, static_q),
+                                ("only_source_F0", source_pitch, fixed_z, static_q),
+                                ("control", fixed, fixed_z, static_q)]
+                    if q is not None:
+                        variants.append(("only_phase", fixed, fixed_z, q))
+                    for key, params, code, angle in variants:
                         res = full if key == "all" else model.residual(code, params, noise)
-                        audio = model.render(res, params, cents).cpu().numpy()
+                        audio = model.render(res, params, cents, angle).cpu().numpy()
                         for x in audio:
                             group[key].append(measure_lines(x, hz, bands=True))
                             if key == "all":

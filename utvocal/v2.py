@@ -12,6 +12,7 @@ from .harmonics import phase_track
 
 
 FORMAT = "utvocal.codec.v2"
+PHASE_ORDERS = 16
 
 
 @dataclass(frozen=True)
@@ -20,11 +21,19 @@ class ModelConfig:
     depth: int = 4
     latent: int = 32
     encoder_depth: int = 2
+    tokens_per_block: int = 1
+    synthesis: str = "plain"
 
     def __post_init__(self):
         for name, value in asdict(self).items():
+            if name == "synthesis":
+                if value not in ("plain", "anchored"):
+                    raise ValueError("Unknown synthesis profile")
+                continue
             if type(value) is not int or value < 1 or value > (16 if "depth" in name else 1024):
                 raise ValueError(f"Invalid model configuration: {name}")
+        if self.tokens_per_block not in (1, 2, 4) or self.latent % self.tokens_per_block:
+            raise ValueError("Tokens must partition the four subframes and the latent channels")
 
 
 def interpolate(values, knots, positions):
@@ -48,9 +57,10 @@ def lowpass(freq):
 
 
 class Carrier(nn.Module):
-    """Only the target frequency, envelope, periodicity and level reach the oscillator."""
-    def __init__(self):
+    """Target frequency controls the oscillator. Optional phase references are frozen at import."""
+    def __init__(self, anchored=False):
         super().__init__()
+        self.anchored = anchored
         self.register_buffer("orders", torch.arange(1, 81, dtype=torch.float32))
         self.register_buffer("knots", torch.tensor(KNOTS, dtype=torch.float32))
 
@@ -58,19 +68,62 @@ class Carrier(nn.Module):
         freq = hz*self.orders
         return interpolate(p[..., ENV]*5, self.knots, freq)
 
-    def forward(self, p, target):
+    @torch.no_grad()
+    def analyze_phase(self, wave, p):
+        if not self.anchored:
+            return None
+        # Demodulate with the *source* trajectory, then discard that trajectory.
+        # Reduce over a 200 ms span. Fast residual phase tracks perturb retuning.
+        n = wave.size(1)
+        gate = strength(p)
+        hz = 440*torch.exp2(p[..., PITCH:PITCH+1]/1200)
+        phase = phase_track(hz, gate, n)*self.orders[:PHASE_ORDERS]
+        signal = wave[..., None]*expand(gate.square(), n)
+
+        def project(basis):
+            v = (signal*basis).reshape(len(wave), -1, HOP, PHASE_ORDERS).mean(2)
+            return F.avg_pool1d(v.transpose(1, 2), 40, 4, 18, count_include_pad=False).transpose(1, 2)
+        return torch.atan2(project(phase.cos()), project(phase.sin()))
+
+    def quadrature(self, angles):
+        if angles is None:
+            return None
+        # Interpolate unit vectors on the circle. Angle interpolation wraps at pi.
+        return expand(torch.cat([angles.cos(), angles.sin()], dim=-1), 4*angles.shape[1])
+
+    def forward(self, p, target, quadrature=None):
         hz = 440*torch.exp2(target/1200)
-        weights = self.profile(p, hz).clamp(-12, 1).exp()*lowpass(hz*self.orders)
+        freq = hz*self.orders
+        weights = self.profile(p, hz).clamp(-12, 1).exp()*lowpass(freq)
         # Only the energy below the crossover belongs to the harmonic branch.
         power = torch.exp(10*p[..., BANDS])
-        level = (power[..., :5].sum(-1, keepdim=True)+.5*power[..., 5:6]).sqrt()
+        total = power[..., :5].sum(-1, keepdim=True)+.5*power[..., 5:6]
+        if self.anchored:
+            # Only a band sum compensates the upper harmonics. Individual
+            # partials still sample the envelope at the requested frequencies.
+            high = ((freq-3800)/400).clamp(0, 1)
+            w2 = weights.square()
+            expected = (power[..., 4:5]+.5*power[..., 5:6])/total.clamp_min(1e-9)
+            observed = (w2*high).sum(-1, keepdim=True)/w2.sum(-1, keepdim=True).clamp_min(1e-9)
+            correction = ((expected+1e-7)/(observed+1e-7)).sqrt().clamp(.25, 4.)
+            weights = weights*(1+high*(correction-1))
+        level = total.sqrt()
         gate = strength(p)
         amp = F.normalize(weights, dim=-1)*level*math.sqrt(2)*gate
         length = p.shape[1]*HOP
         phase = phase_track(hz, gate, length)
         # Limit temporary memory on 4 GB GPUs and keep a continuous phase across blocks.
         out = torch.zeros(phase.shape[:2], device=p.device, dtype=phase.dtype)
-        for order, partial in zip(self.orders.split(20), amp.split(20, dim=-1)):
+        offset = 0
+        if quadrature is not None:
+            if not self.anchored or quadrature.shape != (*p.shape[:2], 2*PHASE_ORDERS):
+                raise ValueError("Invalid phase reference")
+            offset = PHASE_ORDERS
+            re, im = quadrature.chunk(2, -1)
+            phi = phase*self.orders[:offset]
+            bank = phi.sin()*expand(re, length)+phi.cos()*expand(im, length)
+            out = (bank*expand(amp[..., :offset], length)).sum(-1)
+        for order, partial in zip(self.orders[offset:].split(20), amp[..., offset:].split(20, dim=-1)):
             out = out+(torch.sin(phase*order)*expand(partial, length)).sum(-1)
         return out
 
@@ -79,14 +132,15 @@ class EditableCodec(SpectralTransform):
     def __init__(self, config=ModelConfig()):
         super().__init__()
         self.config = config
-        self.carrier = Carrier()
+        self.carrier = Carrier(config.synthesis == "anchored")
         width = config.width
+        channels = config.latent//config.tokens_per_block
+        hidden = 4*width//config.tokens_per_block
         self.analysis = nn.Sequential(
             nn.Linear(2*BINS+PITCH, width), nn.GELU(),
             *(Block(width) for _ in range(config.encoder_depth)))
-        self.pack = nn.Sequential(nn.Linear(4*width, 2*width), nn.GELU(),
-                                  nn.Linear(2*width, config.latent))
-        self.unpack = nn.Sequential(nn.Linear(config.latent, 2*width), nn.GELU(), nn.Linear(2*width, 4*width))
+        self.pack = nn.Sequential(nn.Linear(hidden, 2*width), nn.GELU(), nn.Linear(2*width, channels))
+        self.unpack = nn.Sequential(nn.Linear(channels, 2*width), nn.GELU(), nn.Linear(2*width, hidden))
         self.control = nn.Linear(PITCH, width)
         self.decoder = nn.Sequential(*(Block(width) for _ in range(config.depth)), nn.LayerNorm(width))
         self.spectrum_head = nn.Linear(width, 3*BINS)
@@ -96,6 +150,9 @@ class EditableCodec(SpectralTransform):
         # Orthonormal rFFT, Hann time-domain sum of squares = FFT*3/8.
         self.register_buffer("scale", (FFT*3/16/sizes.float()).sqrt())
         self.register_buffer("low", lowpass(torch.arange(BINS, dtype=torch.float32)*(SR/FFT)))
+        bands = F.one_hot(index, len(sizes)).float()
+        bands[[0,-1]] *= .5
+        self.register_buffer("band_map", bands, persistent=False)
 
     def support(self, p):
         # Prevent latent features from bypassing the commanded pitch on periodic frames.
@@ -111,7 +168,9 @@ class EditableCodec(SpectralTransform):
         # A single bin in a complete window is bounded by sqrt(bins per band).
         spectrum_features = torch.cat((norm.real, norm.imag), -1).clamp(-12, 12)
         h = self.analysis(torch.cat((spectrum_features, p[..., :PITCH]), -1))
-        return self.pack(h.reshape(h.size(0), h.size(1)//4, -1)).float()
+        blocks = h.size(1)//4
+        codes = self.pack(h.reshape(h.size(0), blocks*self.config.tokens_per_block, -1))
+        return codes.reshape(h.size(0), blocks, self.config.latent).float()
 
     def encode(self, wave, p):
         if wave.shape != (p.shape[0], p.shape[1]*HOP) or p.shape[1] % 4:
@@ -120,7 +179,8 @@ class EditableCodec(SpectralTransform):
 
     def predict(self, z, p):
         # Z contains four ordered subframes. Never pass the original F0 into this path.
-        x = self.unpack(z).reshape(p.shape[0], p.shape[1], self.config.width)
+        tokens = z.reshape(len(z), z.shape[1]*self.config.tokens_per_block, -1)
+        x = self.unpack(tokens).reshape(p.shape[0], p.shape[1], self.config.width)
         h = self.decoder(x+self.control(p[..., :PITCH]))
         real, imag, noise = self.spectrum_head(h).float().chunk(3, dim=-1)
         scale = self.amplitude(p)*self.support(p)
@@ -130,17 +190,27 @@ class EditableCodec(SpectralTransform):
 
     def residual(self, z, p, noise):
         free, stochastic = self.predict(z, p)
-        return free+stochastic*self.spectrum(noise)
+        residual = free+stochastic*self.spectrum(noise)
+        if self.carrier.anchored:
+            power = self.spectrum(self.synthesize(residual)).abs().square()@self.band_map
+            expected = torch.exp(10*p[..., BANDS])*(FFT*3/16)
+            floor = 1e-9+.001*expected.mean(1, keepdim=True)
+            gain = ((expected+floor)/(power+floor)).clamp(.25, 4.).pow(.425)
+            # Only above 6.5 kHz. A full-band correction damaged narrow resonances.
+            gain = torch.cat([torch.ones_like(gain[..., :6]), gain[..., 6:]], -1)
+            residual = residual*gain.index_select(-1, self.index)
+        return residual
 
-    def render(self, residual, p, target):
-        voiced = self.carrier(p, target)
+    def render(self, residual, p, target, quadrature=None):
+        voiced = self.carrier(p, target, quadrature)
         audio = voiced+self.synthesize(residual)
         return audio*expand(silence_gate(p), audio.shape[-1]).squeeze(-1)
 
-    def decode(self, z, p, noise, target=None):
+    def decode(self, z, p, noise, target=None, *, quadrature=None):
         if target is None:
             target = p[..., PITCH:PITCH+1]
-        return self.render(self.residual(z, p, noise), p, target)
+        return self.render(self.residual(z, p, noise), p, target, quadrature)
 
     def forward(self, wave, p, noise):
-        return self.decode(self.encode(wave, p), p, noise)
+        q = self.carrier.quadrature(self.carrier.analyze_phase(wave, p))
+        return self.decode(self.encode(wave, p), p, noise, quadrature=q)
