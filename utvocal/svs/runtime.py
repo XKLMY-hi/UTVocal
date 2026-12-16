@@ -9,11 +9,12 @@ import numpy as np
 import torch
 
 from .. import acoustic as am, analysis_v2 as ac, performance as perf, score_commands, tuning
-from ..dsp import HOP
+from ..articulation import from_score
+from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, tract as tr
 from ..joint.profile import Profile
-from ..score import pitch_plan
-from . import artifact, storage
+from ..score import pitch_plan,score_key
+from . import artifact, interpretation as ip, musicianship as mu, storage
 
 
 class RelativePitch:
@@ -21,12 +22,14 @@ class RelativePitch:
         self.model,self.device = model,device
 
     @torch.inference_mode()
+    def correction(self,features):
+        x = torch.as_tensor(features,device=self.device)[None]
+        return self.model(x)[0].cpu().numpy()*100.
+
     def predict(self,units,samples,lead):
         features,active = tuning.design(units,samples,lead)
         base = pitch_plan(units,samples,lead,vibrato=False)
-        x = torch.as_tensor(features,device=self.device)[None]
-        correction = self.model(x)[0].cpu().numpy()*100.
-        return tuning.apply_correction(base,correction,active)
+        return tuning.apply_correction(base,self.correction(features),active)
 
 
 class Engine:
@@ -39,6 +42,11 @@ class Engine:
         self.wave = pair.generator.to(self.device)
         self.timing = pair.clock
         self.tuner = RelativePitch(self.net.pitch,self.device)
+        self.performance = self.breath = None
+        if pair.performance is not None:
+            performer = mu.Performer(pair.performance,self.device)
+            self.performance = ip.Interpretation(performer,self.tuner,pair.amounts)
+            self.breath = pair.breath
         self.table = pair.table
         self.anchor = anchor
         self.metadata = pair.metadata
@@ -58,7 +66,26 @@ class Engine:
         self.code,self.bank = torch.as_tensor(code,device=self.device)[None],bank
 
     def preview(self,score,*,pitch_style=None,breath_path=None):
-        state = score_commands.settings(score,self.timing,self.tuner,self.proof["timing"],self.proof["tuner"])
+        if self.performance is None:
+            state = score_commands.settings(score,self.timing,self.tuner,self.proof["timing"],self.proof["tuner"])
+        else:
+            items = from_score(score)
+            marks = self.timing.predict(items)
+            lead = max(0,-int(marks[0,0]))
+            curve,center,db = self.performance.curves(am.units(items),score.samples,lead)
+            # An explicit bank-derived sustain replaces the predicted modulation.
+            # Attack-only evidence leaves the model's long notes untouched.
+            if (pitch_style is not None and pitch_style.detail!="attack"
+                    and pitch_style.profile.depth>0.):
+                curve = center
+            state = dict(format=score_commands.FORMAT,score_sha256=score_key(score),
+                         timing=self.proof["timing"],tuner=self.proof["tuner"],
+                         lead=lead,samples=score.samples,rate=SR,hop=HOP,cents_from_A4=curve.tolist())
+            if self.performance.amounts.dynamics:
+                state["relative_db"] = db.tolist()
+            if self.breath is not None and breath_path is None:
+                identifier = self.metadata["performance"]["breathing"]["sha256"]
+                state["breaths"] = ip.suggestions(self.breath,items,marks,identifier)
         if breath_path is not None:
             state["breaths"] = render.suggestions(score,self.timing,breath_path)
         if pitch_style is not None:
@@ -80,6 +107,13 @@ class Engine:
         delta = self.net.predict(tokens,features,midi,self.code,color,variation=variation,
                                  seed=seed,steps=steps)
         y += delta[0].cpu().numpy()*ja.SCALE
+        if self.performance is not None and self.performance.amounts.dynamics:
+            level = state.get("relative_db")
+            if not isinstance(level,list) or not all(type(v) in (float,int) for v in level):
+                raise ValueError("Keep the complete intensity track supplied by the performance preview")
+            y = ip.dynamics(y,plan.on,level,self.performance.amounts.dynamics)
+        elif "relative_db" in state:
+            raise ValueError("The selected model has no editable phrase intensity track")
         p = render.apply(am.controls(y,plan),seq,self.bank,self.anchor)
         spans,nuclei = perf.segments(items,marks)
         return perf.Prediction(key,plan,p,spans,nuclei)

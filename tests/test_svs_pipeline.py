@@ -74,6 +74,56 @@ class Pipeline(unittest.TestCase):
             self.assertNotEqual(replay["best"]["step"],0)
             self.assertEqual(self.report["stages"][stage]["resumed"],2)
 
+    def test_standalone_performance_keeps_edits_and_no_second_inference(self):
+        from dataclasses import asdict
+        from utvocal.joint import phrasing
+        from utvocal.provenance import sha256
+        from utvocal.svs import interpretation as ip,musicianship as mu
+        folder = self.root/"musical"
+        folder.mkdir()
+        config = mu.Structure(width=32,depth=2)
+        net = mu.PerformanceModel(config)
+        with torch.no_grad():
+            net.head[-1].bias.copy_(torch.tensor([.1,.01,.62,0.]))
+        meta = self.serve.metadata
+        proof = dict(data=meta["data"],partition=meta["partition"],options=dict(steps=3),
+                     code=training.fingerprint("score"),module=sha256(Path(mu.__file__)))
+        history = [dict(step=i,score=x) for i,x in enumerate((4.,2.,1.,3.))]
+        snapshot = dict(format=mu.FORMAT,step=2,structure=asdict(config),weights=net.state_dict(),
+                        validation=history[2],proof=proof)
+        training.atomic(folder/ip.NAME,snapshot,binary=True)
+        report = dict(proof=proof,history=history,structure=asdict(config),selected=2,
+                      sha256=sha256(folder/ip.NAME))
+        training.atomic(folder/"report.json",report)
+        breath = self.root/"breathe"
+        breath.mkdir()
+        cue = phrasing.Model("duration",np.ones(4),np.array([.12,.05]),.5)
+        ref = dict(code={phrasing.__name__:sha256(Path(phrasing.__file__))})
+        path = breath/"breath.json"
+        cue.save(path,ref)
+        training.atomic(breath/"report.json",dict(proof=ref,model=sha256(path)))
+        output = self.root/"expanded"
+        artifact.export(self.out/"wave",self.out/"score",output,performance=folder,
+                        amounts=ip.Amounts(.5,.8,.25),breath=path)
+        self.assertEqual(artifact.read(output).metadata["format"],artifact.EXPRESSIVE)
+        engine = Engine(output)
+        plan = engine.preview(self.sheet)
+        self.assertEqual(len(plan["relative_db"]),len(plan["cents_from_A4"]))
+        self.assertTrue(any(r["suggested"] for r in plan["breaths"]["notes"]))
+        self.assertFalse(any(r["enabled"] for r in plan["breaths"]["notes"]))
+        with patch.object(engine.performance,"curves",side_effect=AssertionError("Replanned pitch")):
+            before = engine.prepare(self.sheet,plan)
+            values = (before.plan.pitch+100.).tolist()
+            after = engine.prepare(self.sheet,dict(plan,cents_from_A4=values))
+            np.testing.assert_array_equal(after.plan.pitch,values)
+            keep = np.arange(ac.CHANNELS)!=ac.PITCH
+            np.testing.assert_array_equal(before.controls[:,keep],after.controls[:,keep])
+            with self.assertRaises(ValueError):
+                engine.prepare(self.sheet,dict(plan,relative_db=[1000.]*len(values)))
+        training.atomic(folder/"report.json",dict(report,selected=3))
+        with self.assertRaises(ValueError):
+            ip.selected(folder)
+
     def test_stop_between_validations_and_refuse_stale_resume(self):
         recipe = checks.recipe("fixture")
         store = training.load_corpus(self.out/"procedure",recipe)

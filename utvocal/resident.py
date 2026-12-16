@@ -141,6 +141,8 @@ class Session:
 
     def plan(self, score, index=0):
         engine = self.voices[index]
+        if self.svs:
+            return engine.preview(score,pitch_style=self.proposals[index] if self.proposals else None)
         if self.transitions:
             state = self.transitions.preview(score, engine.timing, engine.proof["timing"], engine.proof["tuner"])
         else:

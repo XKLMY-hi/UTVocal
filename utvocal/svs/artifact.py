@@ -1,5 +1,5 @@
 """Select validated EMA parameters and produce a standalone, sample-free pair."""
-from dataclasses import dataclass
+from dataclasses import asdict,dataclass
 import json
 from pathlib import Path
 
@@ -8,7 +8,7 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import config, storage, training
+from . import config, interpretation as ip, storage, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -17,6 +17,7 @@ MANIFEST = "model.json"
 FIELD = "field.json"
 WEIGHTS = "networks.pt"
 STAGES = ("wave","score")
+EXPRESSIVE = "utvocal.svs.inference.v2"
 
 
 def read_best(folder,stage):
@@ -46,12 +47,29 @@ class Pair:
     clock: Timing
     table: object
     metadata: dict
+    performance: object = None
+    amounts: ip.Amounts | None = None
+    breath: object = None
 
 
 def checked(state,field,meta):
     recipe = config.Recipe.parse(meta["recipe"])
-    if set(state)!={"wave","score","table","timing","medians"}:
+    extended = meta["format"]==EXPRESSIVE
+    expected = {"wave","score","table","timing","medians"}
+    if extended:
+        expected.add("performance")
+    if (set(state)!=expected or extended!=("performance" in meta)
+            or meta["format"] not in (training.EXPORT,EXPRESSIVE)):
         raise ValueError("Unexpected parameter groups")
+    performance = amounts = breath = None
+    if extended:
+        spec = meta["performance"]
+        if any(spec[k]!=meta[k] for k in ("data","partition")):
+            raise ValueError("Performance corpus changed")
+        performance = ip.checked(spec["structure"],state["performance"])
+        amounts = ip.Amounts(**spec["amounts"])
+        if "breathing" in spec:
+            breath = ip.breath_model(spec["breathing"])
     with torch.random.fork_rng(devices=[]):
         wave = Generator(recipe.generator)
         score = ScoreModel(recipe.acoustic)
@@ -67,12 +85,12 @@ def checked(state,field,meta):
         model.load_state_dict(state[key],strict=True)
         model.eval().requires_grad_(False)
     return Pair(wave,score,field,Timing(state["timing"].numpy(),state["medians"].numpy()),
-                ja.table_check(state["table"].numpy()),meta)
+                ja.table_check(state["table"].numpy()),meta,performance,amounts,breath)
 
 
-def export(wave,score,out):
+def export(wave,score,out,*,performance=None,amounts=None,breath=None):
     out = Path(out)
-    if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score)):
+    if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score,performance) if p is not None):
         raise ValueError("Use a separate export folder")
     shared,a,vocoder = read_best(wave,"wave")
     other,b,acoustic = read_best(score,"score")
@@ -82,12 +100,21 @@ def export(wave,score,out):
     field = tr.Field(acoustic["curve"].numpy())
     state = dict(wave=vocoder["weights"],score=acoustic["weights"],
                  **{k:acoustic[k] for k in ("timing","medians","table")})
+    if performance is not None:
+        net,info = ip.selected(performance)
+        meta["format"] = EXPRESSIVE
+        meta["performance"] = dict(info,amounts=asdict(amounts or ip.Amounts()))
+        state["performance"] = net.state_dict()
+        if breath is not None:
+            meta["performance"]["breathing"] = ip.read_breath(breath)
+    elif amounts is not None or breath is not None:
+        raise ValueError("Supply the performance model when exporting phrasing controls")
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a
     # user's small private profile only needs to be computed once.
     field.save(out/FIELD,dict(partition=shared["partition"]))
-    training.atomic(out/WEIGHTS,dict(format=training.EXPORT,id=storage.digest(meta),state=state),binary=True)
+    training.atomic(out/WEIGHTS,dict(format=meta["format"],id=storage.digest(meta),state=state),binary=True)
     meta["sha256"] = {k:sha256(out/k) for k in (FIELD,WEIGHTS)}
     training.atomic(out/MANIFEST,meta)
     return meta
@@ -96,13 +123,13 @@ def export(wave,score,out):
 def read(folder):
     path = Path(folder).resolve(strict=True)
     meta = json.loads((path/MANIFEST).read_text(encoding="utf8"))
-    if (meta.get("format")!=training.EXPORT
+    if (meta.get("format") not in (training.EXPORT,EXPRESSIVE)
             or any((path/k).resolve(strict=True)!=path/k for k in (FIELD,WEIGHTS,MANIFEST))
             or meta["sha256"]!={k:sha256(path/k) for k in (FIELD,WEIGHTS)}):
         raise ValueError("Changed or unrecognized standalone model")
     state = torch.load(path/WEIGHTS,weights_only=True,map_location="cpu")
     field,source = tr.Field.load(path/FIELD)
-    if (state.get("format")!=training.EXPORT or source!=dict(partition=meta["partition"])
+    if (state.get("format")!=meta["format"] or source!=dict(partition=meta["partition"])
             or state["id"]!=storage.digest({k:v for k,v in meta.items() if k!="sha256"})):
         raise ValueError("Mismatched front end, waveform network or field")
     return checked(state["state"],field,meta)

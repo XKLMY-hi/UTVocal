@@ -43,6 +43,10 @@ def parser():
     save = sub.add_parser("export",help="Export the best paired validated EMA snapshots")
     for name in ("wave","score","out"):
         save.add_argument("--"+name,type=Path,required=True)
+    save.add_argument("--performance",type=Path,help="Validated score-only performance stage")
+    save.add_argument("--breath-model",type=Path,help="Validated editable breathing proposals")
+    for axis in ("center","sustain","dynamics"):
+        save.add_argument("--"+axis,type=float,help="Exported performance amount in [0,1]")
     check = sub.add_parser("check",help="Check speed and controls in a standalone pair")
     device(check)
     check.add_argument("--model",type=Path,required=True)
@@ -116,7 +120,11 @@ def main(argv=None):
     elif a.action=="fixture":
         print(checks.brief(fixture.build(a.out)["stats"]))
     elif a.action=="export":
-        print(checks.brief(artifact.export(a.wave,a.score,a.out)["selection"]))
+        from .interpretation import Amounts
+        values = {k:getattr(a,k) for k in ("center","sustain","dynamics") if getattr(a,k) is not None}
+        result = artifact.export(a.wave,a.score,a.out,performance=a.performance,
+                                 amounts=Amounts(**values) if values else None,breath=a.breath_model)
+        print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)
         if a.data:

@@ -67,7 +67,7 @@ SVS = (
     "tests/test_svs_performance.py",
     "tests/test_bundle.py",
 ) + tuple("utvocal/svs/"+part+".py" for part in (
-    "__init__ __main__ adversarial artifact checks config fixture musicianship precision runtime score_data score_model "
+    "__init__ __main__ adversarial artifact checks config fixture interpretation musicianship precision runtime score_data score_model "
     "score_task storage training wave wave_task").split()
 ) + tuple("utvocal/"+part+".py" for part in (
     "__init__ __main__ acoustic analysis_v2 articulation bandwidth bank_timbre code_texture codec "
@@ -81,7 +81,8 @@ SVS = (
     "render scaling sequence tract voice_pitch").split()
 ) + tuple("utvocal/pretrain/"+part+".py" for part in "__init__ corpus features materials nitech".split()
 ) + tuple("experiments/"+part+".py" for part in (
-    "audit_harmonics bundle_pretrain check_pitch compare_codec compare_numeric fetch_corpus fit_attacks fit_performer "
+    "audit_harmonics bundle_pretrain check_pitch compare_codec compare_numeric compare_svs_wave fetch_corpus "
+    "fit_attacks fit_performer "
     "joint_scores numeric_audit performance_data prepare_phase0 prepare_pitch prepare_svs verify_extremes").split())
 PROFILES = {"smoke":BASE, "pretrain":BASE+EXTRA, "svs":SVS}
 MEMBERS = frozenset().union(*PROFILES.values(),(MANIFEST,))
