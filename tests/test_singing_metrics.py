@@ -1,0 +1,95 @@
+"""Ground-truth clocks must never enter score synthesis."""
+from dataclasses import replace
+import unittest
+
+import numpy as np
+
+from experiments import svs_score_audio as bench,svs_singing as analysis,svs_phrasing as phr
+from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
+from utvocal.dsp import HOP,SR
+from utvocal.svs import balance,interpretation as ip,musicianship as mu
+
+
+class SingingTests(unittest.TestCase):
+    def setUp(self):
+        self.items = (art.Mora(0,SR,69,"","a"),art.Mora(SR,3*SR//2,74,"k","i"),
+                      art.Mora(SR*6,SR*7,69,"m","o"))
+        self.s = bench.sheet(self.items)
+
+    def test_exact_clock_and_leap(self):
+        parts = list(bench.sections(self.s))
+        self.assertEqual([len(s.notes) for _,s in parts],[2,1])
+        recovered = []
+        for offset,segment in parts:
+            self.assertEqual(offset%HOP,0)
+            for n in segment.notes:
+                recovered.append(replace(n,start=n.start+offset,end=n.end+offset))
+        self.assertEqual(tuple(recovered),self.s.notes)
+        t = np.arange(25,7000,10)
+        pitches = np.where((t>=1000)&(t<1500),500.,0.)
+        grid = np.asarray([(m.start,m.end,m.midi) for m in self.items])
+        f = np.column_stack((pitches,pitches))
+        song = analysis.jp.tp.song("demo",grid,f,self.s.samples,np.array([0,3,1]))
+        masks,_,_,_,_ = analysis.regions(song)
+        self.assertEqual(masks["legato"].sum(),16)
+        np.testing.assert_array_equal(masks["leap"],masks["legato"])
+        self.assertEqual(masks["all"].sum(),248)
+        x = score.pitch_plan(song.units,song.samples,0,flat=True)
+        stats = analysis.assess(song,x)
+        self.assertEqual(stats["parts"]["all"]["mae"],0.)
+        self.assertEqual(stats["held"]["gap"],0.)
+        self.assertEqual(stats["held"]["notes"],3)
+
+    def test_missing_detections_and_octaves_count(self):
+        tests = np.array([0.,np.nan,100.,1200.,33.])
+        outcome = bench.distances(tests,np.zeros(5),np.array([True]*4+[False]))
+        self.assertEqual(outcome,dict(n=4,measured=3,within50=1,over200=1,octave=1,penalty=125.))
+        self.assertIsNone(bench.distances(tests,np.zeros(5),np.zeros(5,bool)))
+
+    def test_phrase_dynamics_are_gain_invariant_but_silence_counts(self):
+        y = np.array([-30.,-20.,-19.,-28.])
+        a = phr.energy(y,y+3.)
+        b = phr.energy(np.full_like(y,-100.),y)
+        self.assertEqual(a["correct"],2)
+        self.assertEqual(a["db"],0.)
+        self.assertEqual(b["quiet"],4)
+        self.assertEqual(b["correct"],0)
+        self.assertEqual(phr.combine([a,b])["windows"],8)
+
+    def test_bank_style_replaces_only_eligible_long_notes(self):
+        class Performer:
+            def plan(self,units,samples,lead):
+                c = mu.clock(units,samples,lead)
+                raw = np.tile([0.,0.,.75,.1],(len(c.base),1))
+                return c,raw
+        m = ip.Interpretation(Performer(),None,ip.Amounts())
+        u = am.units(self.items)
+        x,center,_ = m.curves(u,self.s.samples,0)
+        y,_,_ = m.curves(u,self.s.samples,0,bank_sustain=True)
+        self.assertGreater(abs(x[50:150]-center[50:150]).max(),40.)
+        np.testing.assert_array_equal(y[50:150],center[50:150])
+        np.testing.assert_array_equal(y[210:290],x[210:290])
+        self.assertGreater(abs(y[210:290]-center[210:290]).max(),20.)
+
+    def test_band_power_and_manual_pitch_are_independent(self):
+        p = np.zeros((8,ac.CHANNELS),np.float32)
+        p[:,ac.STRENGTH] = [0.,.3,.6,.7,.85,.9,1.,1.]
+        p[:,ac.ACTIVE] = 1.
+        p[:,ac.LEVEL] = -.4
+        p[:,ac.BANDS] = -.4-np.log(12.)/10.
+        p[:,ac.ENV] = np.where(np.array(ac.KNOTS)<1000.,0.,-1.)
+        original = p.copy()
+        for mode in balance.MODES:
+            result = balance.match(p,mode)
+            np.testing.assert_array_equal(original,p)
+            np.testing.assert_array_equal(result[:3],p[:3])
+            np.testing.assert_array_equal(result[:,ac.ENV],p[:,ac.ENV])
+            np.testing.assert_array_equal(result[:,balance.BANDS.stop:],p[:,balance.BANDS.stop:])
+            power = np.exp(10.*result[:,ac.BANDS]).sum(-1)
+            np.testing.assert_allclose(power,np.exp(10.*p[:,ac.LEVEL]),rtol=2.e-6)
+            shifted = p.copy()
+            shifted[:,ac.PITCH] = np.arange(len(p))*100.
+            y = balance.match(shifted,mode)
+            np.testing.assert_array_equal(result[:,ac.BANDS],y[:,ac.BANDS])
+            if mode!="none":
+                self.assertLess(result[-1,ac.BANDS.start+2],p[-1,ac.BANDS.start+2]-.2)
