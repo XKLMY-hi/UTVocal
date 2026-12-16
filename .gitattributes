@@ -9,6 +9,7 @@
 *.txt text eol=lf
 *.toml text eol=lf
 *.json text eol=lf
+*.ust text eol=lf
 *.sh text eol=lf
 *.wav binary
 *.flac binary
