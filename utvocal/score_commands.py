@@ -33,8 +33,8 @@ def register(sub, add_peak_argument):
             group.add_argument("--note", help="Use prefix.map for this note, for example G4")
             group.add_argument("--suffix", default="", help="Exact layer suffix, for example _G4")
             cmd.add_argument("--vowels", default="aiueo", help="Subset of aiueo to use for calibration")
-            cmd.add_argument("--method", choices=("warp", "additive", "scalar"), default="warp")
-            cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar calibration")
+            cmd.add_argument("--method", choices=("warp", "additive", "scalar", "adaptive"), default="warp")
+            cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar or adaptive calibration")
         else:
             cmd.add_argument("score", type=Path)
             cmd.add_argument("--ust-encoding")
@@ -137,13 +137,21 @@ def run(args, export_wave):
         if not refs:
             raise ValueError(f"No independent stable vowels, details {skipped}")
         from .singer_prior import SingerPrior
-        if (args.method == "scalar") != (args.singer_prior is not None):
-            raise ValueError("Use --method scalar and --singer-prior together for voice calibration")
+        if (args.method in ("scalar", "adaptive")) != (args.singer_prior is not None):
+            raise ValueError("Use --singer-prior only and always with --method scalar or adaptive")
         prior = SingerPrior.load(args.singer_prior)[0] if args.singer_prior else None
-        profile = vowel_profile.Profile.fit(voice, refs, method=args.method, prior=prior)
+        method = args.method
+        if method == "adaptive":
+            base = np.stack([vowel_profile.prototype(voice, v.midi, v.vowel) for v in refs])
+            method, errors = vowel_profile.choose_method(refs, base, prior)
+            print("Reference-only held-out MAE in dB", {k:round(float(np.mean(v)), 3) for k, v in errors.items()})
+            profile = vowel_profile.Profile.from_pairs(voice.models, refs, base, method=method,
+                                                        prior=prior if method == "scalar" else None)
+        else:
+            profile = vowel_profile.Profile.fit(voice, refs, method=method, prior=prior)
         profile.save(dst)
         print("Private reference set", "".join(v.vowel for v in refs), "skipped", skipped,
-              "method", args.method, "prior", sha256(args.singer_prior) if args.singer_prior else None)
+              "method", method, "prior", sha256(args.singer_prior) if args.singer_prior else None)
         return
 
     if not audio and args.peak_dbfs is not None:

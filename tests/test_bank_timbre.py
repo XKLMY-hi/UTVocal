@@ -19,6 +19,56 @@ def synthetic():
 
 
 class BankTimbreTests(unittest.TestCase):
+    def test_crossed_references_cannot_repeat_score_targets(self):
+        from experiments import adaptive_profile as panel
+        x = np.random.default_rng(282).normal(0., .1, (6, 48*HOP)).astype(np.float32)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            panel.extract({("ref", 0, 0, 0):x, ("query", 0, 0, 0):x.copy()})
+        truth = {(k, 0, v):np.full(32, k+10*i) for i, v in enumerate(bt.VOWELS) for k in range(3)}
+        case = panel.assess(dict(wave=(np.zeros(32), True, (7, 1))), truth, 0, 0, "a")
+        x = case["wave"]
+        self.assertTrue(x["vowel"] and x["style"] and x["active"])
+        self.assertEqual(x["mae_db"], 0.)
+        self.assertEqual((x["pitch_hits"], x["octaves"]), (7, 1))
+        report = panel.summarize([dict(source=i, target=0, style=0, systems={"arm":case}) for i in [0, 6]])
+        self.assertEqual(report["different"]["n"], 1)
+        self.assertEqual(report["octave_or_more"]["n"], 1)
+        self.assertEqual(report["all"]["systems"]["arm"]["wave"]["pitch_hits"], 14)
+        self.assertFalse(panel.nearest(0., [0., 0.], 0, True))
+        self.assertFalse(panel.nearest(0., [0., 1.], 0, False))
+
+    def test_adaptive_calibration_only_uses_support_and_is_order_independent(self):
+        from utvocal.singer_prior import SingerPrior, NOTES, MODES
+        mean = np.zeros((len(NOTES), 5, 32))
+        gains = np.zeros((2, 5, 2))
+        gains[0, :, 0] = .6
+        prior = SingerPrior(mean, np.stack([mean]*len(MODES)), gains)
+        base = synthetic()[:4]
+        def create(observed):
+            return [bt.Reference(v, 60., y, str(i)*64, 0, 16, 1., 0.)
+                    for i, (v, y) in enumerate(zip("aiue", observed, strict=True))]
+        refs = create(vp.warp(base, 1.4))
+        choice, errors = vp.choose_method(refs, base, prior)
+        self.assertEqual(choice, "warp")
+        self.assertEqual(len(errors["warp"]), 4)
+        choice2, errors2 = vp.choose_method(refs[::-1], base[::-1], prior)
+        self.assertEqual(choice2, choice)
+        np.testing.assert_allclose(errors["warp"], errors2["warp"][::-1])
+        models = ("a"*64, "b"*64)
+        p = vp.Profile.from_pairs(models, refs, base, method="adaptive", prior=prior)
+        q = vp.Profile.from_pairs(models, refs, base)
+        np.testing.assert_array_equal(p.shifts, q.shifts)
+        self.assertEqual(p.stretch, q.stretch)
+        self.assertEqual(vp.choose_method(refs[:2], base[:2], prior), ("scalar", {}))
+        flat = np.zeros_like(base)
+        self.assertEqual(vp.choose_method(create(flat), flat, prior)[0], "scalar")
+        for bad_refs, bad_base in ((refs*2, base), (refs, base[:2]), (refs, base*np.nan),
+                                   ([refs[0]]*4, base)):
+            with self.assertRaises(ValueError):
+                vp.choose_method(bad_refs, bad_base, prior)
+        with self.assertRaises(ValueError):
+            vp.Profile.from_pairs(models, refs, base, method="adaptive")
+
     def test_scalar_profile_shrinks_missing_and_present_vowels_separately(self):
         from utvocal.singer_prior import SingerPrior, NOTES, MODES
         base = np.zeros((len(NOTES), 5, 32))

@@ -66,6 +66,39 @@ def prototype(voice, midi, vowel):
     return centered(voice.predict(p)[start:start+16, ac.ENV].mean(0))
 
 
+def choose_method(refs, base, prior):
+    """Hold out one available vowel at a time, without ever seeing a query.
+
+    Prefer the smaller correction unless fitting a shared frequency warp
+    saves more than one estimated standard error of the paired differences.
+    Folds overlap. This is a complexity penalty, not a significance test.
+    """
+    from .singer_prior import SingerPrior
+    n = len(refs)
+    x = np.asarray(base, dtype=float)
+    if (not isinstance(prior, SingerPrior) or not 1 <= n <= len(VOWELS)
+            or len({ref.vowel for ref in refs}) != n or len({ref.source for ref in refs}) != n
+            or x.shape != (n, len(FREQ)) or not np.isfinite(x).all()):
+        raise ValueError("Adaptive calibration requires independent paired vowels and a singer prior")
+    if n < 3:
+        return "scalar", {}
+    measured = centered(np.stack([r.envelope for r in refs]))
+    errors = {}
+    for method, weight in (("scalar", prior.gains[0, n-2, 0]), ("warp", GLOBAL)):
+        values = []
+        for i in range(n):
+            keep = np.arange(n) != i
+            stretch, gain, shift = estimate(measured[keep], x[keep],
+                                            method="additive" if method == "scalar" else "warp")
+            pred = gain*warp(x[i], stretch)+weight*shift.mean(0)
+            shape = centered(np.maximum(pred-pred.max(), -ac.LOG_SPAN/5))
+            values.append(float(abs(shape-measured[i]).mean()*100./np.log(10.)))
+        errors[method] = values
+    diff = np.subtract(errors["scalar"], errors["warp"])
+    method = "warp" if diff.mean() > diff.std(ddof=1)/np.sqrt(n) else "scalar"
+    return method, errors
+
+
 def _fingerprint(x):
     return isinstance(x, str) and bool(re.fullmatch("[0-9a-f]{64}", x))
 
@@ -102,6 +135,10 @@ class Profile:
     @classmethod
     def from_pairs(cls, models, refs, base, *, method="warp", prior=None):
         """Reuse already computed isolated model responses for leave-one-out audits."""
+        if method == "adaptive":
+            method, _ = choose_method(refs, base, prior)
+            if method == "warp":
+                prior = None
         if method == "scalar":
             from .singer_prior import SingerPrior
             if not isinstance(prior, SingerPrior):

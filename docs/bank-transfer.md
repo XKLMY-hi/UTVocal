@@ -83,3 +83,20 @@ foreach ($panel in "ksnm","thr","gzbp") {
     python experiments/bank_transfer.py --tyc data/tyc --cv data/eval-chiaki/ChiakiCV_tandoku --panel $panel @models @acoustic --checkpoint $codec --render warp4 warp5 scalar4 scalar5 --singer-prior outputs/singer/chosen/singer.pt --shifts -1200 0 1200 --out "outputs/performance/scalar-$panel.json"
 }
 ~~~
+
+## 仅凭参考选择校准方式
+
+`profile` 另有 `--method adaptive --singer-prior outputs/singer/chosen/singer.pt`。在已有的三个或更多元音中轮流藏起一个，用其余元音分别拟合伸缩和缩减，预测被藏起的谱形。以两法 MAE 的配对差做决定。只有伸缩平均节省的误差超过配对差样本标准差除以参考数平方根时才选择伸缩。各折有重叠，此项仅作防止过拟合的复杂度惩罚。少于三个参考则用缩减。最后用所有提供的元音重新估计所选方法的参数并保存，仍然不保存训练数据、不读取查询录音。
+
+[复核程序](../experiments/adaptive_profile.py)先用前文的九层声库和[同谱歌声](parallel-songs.md)描述已经看过的材料。另固定交叉试验，采用 wik_wav 以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供的 [LEM 原始语料](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8)。沿用[编解码探针](../experiments/lem_probe.py)核验过的日语自然录音，先前未用于选择这套校准方法。只比较同一表演者的三种发声设置，不能视作三位歌手。
+
+- 每种设置七个音阶、五个元音、参考和查询两组，共 210 个不同录音。每份参考按录制顺序取第一个有稳定 80 ms 的标注中心片段。只计能构成完整五元音参考的来源音阶，同时报告覆盖。四参考时把当前请求的元音完全移出，包括校准方式选择。
+- 查询用另一个文件六次发音的韵腹中心 80 ms 的平均谱形。仅为判分提取。固定谱面韵腹，音高为目标的标称音高，渲染 240 ms，取中间 80 ms。分别评估同音阶、异音阶和至少相差八度的参考。三选一发声设置和五选一元音均按距离判断，弱周期或平手计错。
+- 比较无参考、固定伸缩、固定缩减和参考内选择。音色变化与目标音高是否跟随分开统计。固定发声设置、目标音阶和元音，只改变来源音阶，统计 32 点中心化包络的标准差平均值。所有结果是重复条件的描述统计。
+
+~~~powershell
+$prior = @("--singer-prior","outputs/singer/chosen/singer.pt")
+python experiments/adaptive_profile.py @models @acoustic @prior --tyc data/tyc --cv data/eval-chiaki/ChiakiCV_tandoku --data outputs/jsut-local/pairs --scores data/performance23 --out outputs/performance/adaptive-retro.json
+# 读取官方原始 Parquet 需要额外安装 PyArrow
+python experiments/adaptive_profile.py @models @acoustic @prior --lem data/raw/lem/train.parquet --checkpoint $codec --out outputs/performance/adaptive-lem.json
+~~~
