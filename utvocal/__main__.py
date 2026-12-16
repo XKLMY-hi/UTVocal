@@ -145,12 +145,13 @@ def score_command(args, parser):
 
 def main(argv=None):
     from . import score_commands
-    from .joint import options
+    from .joint import options, onset_import
     parser = argparse.ArgumentParser(description="UTVocal 48 kHz research codec")
     sub = parser.add_subparsers(dest="action", required=True)
     score_commands.register(sub, add_peak_argument)
     options.register(sub.choices)
     options.register_pitch(sub)
+    onset_import.register(sub)
     scan = sub.add_parser("scan", help="Inventory a classic voicebank or WAV folder")
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
@@ -228,8 +229,10 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
-    if args.action in score_commands.COMMANDS or args.action == "pitch-profile":
+    if args.action in score_commands.COMMANDS or args.action in ("pitch-profile","onset-profile"):
         try:
+            if args.action == "onset-profile":
+                return onset_import.run(args)
             if options.run(args):
                 return
             return score_commands.run(args, export_wave)

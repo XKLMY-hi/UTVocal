@@ -26,6 +26,7 @@ def add_texture(cmd):
 
 
 def register(sub, add_peak_argument):
+    from .joint import onset_import
     for name, help_text in zip(COMMANDS, (
         "Calibrate a private vowel profile from isolated Japanese vowels",
         "Predict a score-aligned absolute pitch curve without a voicebank",
@@ -70,6 +71,7 @@ def register(sub, add_peak_argument):
             cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
         if name == "score-render":
             cmd.add_argument("--profile", type=Path)
+            onset_import.add_arguments(cmd)
             cmd.add_argument("--pitch", type=Path, help="Edited absolute curve from score-plan")
             cmd.add_argument("--expressions", type=Path)
             add_texture(cmd)
@@ -173,6 +175,12 @@ def run(args, export_wave):
     from .runtime_v2 import V2Codec
     torch.set_num_threads(4)
     joint = args.action == "score-render" and args.joint_model is not None
+    onsets = ()
+    if args.action == "score-render":
+        from .joint import onset_import
+        if not joint and (args.onset_profile or args.onset_strength is not None):
+            raise ValueError("Consonant profiles require --joint-model")
+        onsets = onset_import.load([args.onset_profile] if args.onset_profile else [], args.onset_strength)
     if joint:
         if not args.field or args.temporal:
             raise ValueError("Pair --joint-model only with --field")
@@ -240,6 +248,8 @@ def run(args, export_wave):
         p = voice.prepare(score, state) if joint else with_settings(voice, score, state)
     if profile is not None:
         p = registers.adapt(profile, voice, p, score)
+    if onsets:
+        p = onsets[0].apply(p)
     expr = Expression.load(args.expressions, score, p.plan.lead) if args.expressions else None
     effects = techniques.from_args(args, score, p.plan.lead)
     if args.device == "cuda":
@@ -264,5 +274,7 @@ def run(args, export_wave):
                     preparation_ms=(ready-start)*1000, render_ms=elapsed*1000)
         if joint:
             info.update(anchor=voice.anchor, timing=voice.proof["timing"], tuner=voice.proof["tuner"])
+        if onsets:
+            info["onset_profile"] = onsets[0].info
         save_report(dst, info)
     print(f"{len(y)} samples at {SR} Hz, lead {p.plan.lead}, render {elapsed*1000:.1f} ms")

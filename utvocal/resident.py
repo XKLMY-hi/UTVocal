@@ -9,6 +9,7 @@ import torch
 from . import bridge, code_texture, high_grid, performance, techniques
 from .dsp import SR
 from .expression import Expression
+from .joint import onset_import
 from .joint.options import Transitions
 from .joint.profile import Profile
 from .joint.render import Engine
@@ -30,6 +31,7 @@ def arguments(parser):
     parser.add_argument("--intonation", type=Path)
     parser.add_argument("--connection-style", type=float)
     propose(parser, multiple=True)
+    onset_import.add_arguments(parser, multiple=True)
     parser.add_argument("--bound-energy", action="store_true", help="Limit upper oscillator power correction")
     parser.add_argument("--anchor", choices=MODES, default="none")
     parser.add_argument("--singer-prior", type=Path)
@@ -82,6 +84,7 @@ class Session:
             self.proposals = [Proposal.load(path, a.pitch_detail) for path in a.pitch_profile]
         elif a.pitch_detail:
             raise ValueError("--pitch-detail requires --pitch-profile")
+        self.onsets = onset_import.load(a.onset_profile, a.onset_strength, count=len(self.voices))
         if a.bound_energy and a.high_grid != "point":
             raise ValueError("Use --bound-energy with the standard oscillator grid")
         self.codec = V2Codec(a.checkpoint, a.device)
@@ -98,6 +101,7 @@ class Session:
                          intonation=self.transitions.fingerprint if self.transitions else None,
                          connection_style=self.transitions.amount if self.transitions else None,
                          pitch_profiles=[dict(profile=p.fingerprint, detail=p.detail) for p in self.proposals],
+                         onset_profiles=[o.info for o in self.onsets],
                          upper=self.upper.fingerprint if self.upper else None,
                          code=getattr(self.kind, "fingerprint", None),
                          singer=sha256(a.singer_prior) if self.singer else None,
@@ -126,7 +130,8 @@ class Session:
             raise ValueError("Unknown operation")
         allowed(data, ("score", "plan"), ("origin", "rate", "voice", "expressions", "techniques", "seed"))
         score = bridge.parse(data["score"])
-        voice = self.voices[bridge.integer(data.get("voice", 0), 0, len(self.voices)-1)]
+        index = bridge.integer(data.get("voice", 0), 0, len(self.voices)-1)
+        voice = self.voices[index]
         seed = bridge.integer(data.get("seed", 421), 0, 2**32-1)
         rate = data.get("rate", SR)
         origin = bridge.integer(data.get("origin", 0), -bridge.MAX_ORIGIN, bridge.MAX_ORIGIN)
@@ -134,6 +139,8 @@ class Session:
         if not isinstance(data["plan"], dict):
             raise ValueError("An explicit preview or edited pitch plan is required")
         result = voice.prepare(score, data["plan"])
+        if self.onsets:
+            result = self.onsets[index].apply(result)
         lead = result.plan.lead
         expr, fx = None, None
         if "expressions" in data:
