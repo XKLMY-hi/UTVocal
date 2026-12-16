@@ -36,6 +36,32 @@
 - 五参考的时长对照 180/495，尾部韵腹对照 45/495。平音 252，等时平音 260。起音处确有超过仅靠时长或靠元音的信号。原调控制量 260 到完整波形 259 的总数接近，却有 58 个修复、59 个退步。升八度的 b、p 分别从 21、27 降至 3、4。
 - 谱面五参考 k、g 在原调只中 6/45 和 2/45，m、r 达 45/45 和 42/45。原录音的 r 只有 3/45。应先核对标注与声学差异，再考虑用这个分类器做优化目标。当前未用它训练合成器。
 
+## 同一录音里第一次和第二次发同一个音
+
+用[同文件对照](../experiments/initial_context.py)验证起音位置和前一个元音的影响。对 つくよみちゃん 的 440 个独立 CV，另查前一元音相同的 VCV。要求指向同一 WAV，韵腹相隔 350 至 650 ms。排除八个「り」和一个「に」的文件不一致，剩余 431 对，间隔中位数 477 ms。两个版本以各自的 OTO 先行发声为中心，各层分开核对了独立 CV 的每个基准判定。
+
+| 实测取窗 | 第一次 /431 | 第二次 /431 |
+| --- | ---: | ---: |
+| 先行发声 | 164 | 166 |
+| 中心提前 30 ms | 154 | 170 |
+| 中心延后 30 ms | 133 | 143 |
+| 第二次的前置音频只留第一次的长度 | 164 | 141 |
+| 两次的前置音频最多 80 ms | 114 | 104 |
+
+从第一次到第二次，48 条修复、46 条退步。g、z 行各自从 0/40 变成 1/40。改变观察点或从孤立起音换到元音后连音，均未消除偏差。把前置音频截到 80 ms 还会丢掉 s 的一大部分证据，首次 s 从 39/40 降到 0/40。裁剪改变了内容和波形边界，并非单独调整发音速度。
+
+## 用真实候选直接检索
+
+[第二种量表](../experiments/onset_retrieval.py)不训练网络。每条取韵腹开始后 20 至 80 ms 的中位电平作基准，测前 120 ms 的相对电平，或 10 kHz 以下九带相对功率，限制在 −60 至 +12 dB。两个窗口向相反方向各平移最多 10 ms，取五种相对位移下最低的平均绝对差，所有频带共用一个平移。比较 11 行需要唯一最近者，并列一律计错。多条候选用距离中位数。全为真实录音。
+
+| 查询和候选 | 只看相对电平 | 九带相对功率 | 九带交换检索方向 |
+| --- | ---: | ---: | ---: |
+| 同层，留出该元音，用另四个元音 | 242/495 | 239/495 | 244/495 |
+| 同元音，本人其余七层 | 244/440 | 273/440 | 269/440 |
+| 同元音，换到 Chiaki | 98/440 | 107/440 | 155/440 |
+
+第一行 t 行九带判断为 0/45，z 行为 41/45。行名会合并多个辅音，例如 t 行包含 /t/、/ch/ 和 /ts/。同层不同元音时，音节长度、清浊和共发音都会影响距离。跨人时不能用这项检索直接判断发音是否正确。后续比较需保留电平对照、两个方向和[连唱的独立歌曲](joint-timing.md)。
+
 ## 运行
 
 用[联合语料目录](joint-data.md)和[声库对照](joint-bank.md)的 PowerShell 参数。需要本地原版引擎，未打包任何程序、音频或权重。只向新目录写报告。
@@ -46,4 +72,6 @@ python experiments/initial_probe.py --data data/joint-A --out $dir --device cuda
 $probe = @("--probe","$dir/probe.pt")
 python experiments/initial_reference.py @banks @probe --checkpoint outputs/v2/continued/best.pt --engine D:/UTAU/resampler.exe --device cuda --out "$dir/reference-A.json"
 python experiments/initial_score.py @banks @probe @clock @joint @dec --atlas outputs/joint/atlasA.json --device cpu --out "$dir/score-A.json"
+python experiments/initial_context.py --tyc data/tyc @probe --reference "$dir/reference-A.json" --out "$dir/context-A.json"
+python experiments/onset_retrieval.py @banks --reference "$dir/reference-A.json" --out "$dir/retrieve-A.json"
 ~~~
