@@ -25,7 +25,7 @@ from utvocal.score import read_ust, score_key
 
 KEYS = ("joint_model", "field", "timing", "tuner", "checkpoint", "profile", "intonation", "connection_style",
         "anchor", "singer_prior", "rough_model", "device", "threads", "texture", "code_model", "upper_model",
-        "high_grid", "pitch_profile", "onset_profile", "onset_strength")
+        "high_grid", "pitch_profile", "onset_profile", "onset_strength", "effort_model")
 
 
 def command(a):

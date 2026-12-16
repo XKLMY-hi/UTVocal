@@ -74,6 +74,8 @@ def register(sub, add_peak_argument):
             onset_import.add_arguments(cmd)
             cmd.add_argument("--pitch", type=Path, help="Edited absolute curve from score-plan")
             cmd.add_argument("--expressions", type=Path)
+            cmd.add_argument("--effort-model", type=Path,
+                             help="Optional calibrated spectral response to the effort curve on a joint voice")
             add_texture(cmd)
             cmd.add_argument("--checkpoint", type=Path, required=True)
             add_peak_argument(cmd)
@@ -176,8 +178,14 @@ def run(args, export_wave):
     torch.set_num_threads(4)
     joint = args.action == "score-render" and args.joint_model is not None
     onsets = ()
+    response = None
     if args.action == "score-render":
         from .joint import onset_import
+        if args.effort_model:
+            if not joint or not args.expressions:
+                raise ValueError("--effort-model requires --joint-model and --expressions")
+            from .joint.effort_curve import Response
+            response = Response.load(args.effort_model)
         if not joint and (args.onset_profile or args.onset_strength is not None):
             raise ValueError("Consonant profiles require --joint-model")
         onsets = onset_import.load([args.onset_profile] if args.onset_profile else [], args.onset_strength)
@@ -251,6 +259,8 @@ def run(args, export_wave):
     if onsets:
         p = onsets[0].apply(p)
     expr = Expression.load(args.expressions, score, p.plan.lead) if args.expressions else None
+    if response:
+        p = response.apply(p, score, state if args.pitch else None, voice.timing, expr)
     effects = techniques.from_args(args, score, p.plan.lead)
     if args.device == "cuda":
         torch.cuda.synchronize(codec.device)
@@ -276,5 +286,7 @@ def run(args, export_wave):
             info.update(anchor=voice.anchor, timing=voice.proof["timing"], tuner=voice.proof["tuner"])
         if onsets:
             info["onset_profile"] = onsets[0].info
+        if response:
+            info["effort_model"] = response.fingerprint
         save_report(dst, info)
     print(f"{len(y)} samples at {SR} Hz, lead {p.plan.lead}, render {elapsed*1000:.1f} ms")

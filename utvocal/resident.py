@@ -36,6 +36,7 @@ def arguments(parser):
     parser.add_argument("--anchor", choices=MODES, default="none")
     parser.add_argument("--singer-prior", type=Path)
     parser.add_argument("--rough-model", type=Path)
+    parser.add_argument("--effort-model", type=Path, help="Optional learned spectrum response to effort")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--threads", type=int, choices=range(1, 33), default=4)
     score_commands.add_texture(parser)
@@ -85,6 +86,10 @@ class Session:
         elif a.pitch_detail:
             raise ValueError("--pitch-detail requires --pitch-profile")
         self.onsets = onset_import.load(a.onset_profile, a.onset_strength, count=len(self.voices))
+        self.effort = None
+        if a.effort_model:
+            from .joint.effort_curve import Response
+            self.effort = Response.load(a.effort_model)
         if a.bound_energy and a.high_grid != "point":
             raise ValueError("Use --bound-energy with the standard oscillator grid")
         self.codec = V2Codec(a.checkpoint, a.device)
@@ -106,6 +111,8 @@ class Session:
                          code=getattr(self.kind, "fingerprint", None),
                          singer=sha256(a.singer_prior) if self.singer else None,
                          rough=sha256(a.rough_model) if self.rough else None)
+        if self.effort:
+            self.info["effort"] = self.effort.fingerprint
         self.info["load_ms"] = 1000.*(perf_counter()-tic)
 
     def plan(self, score, index=0):
@@ -145,6 +152,8 @@ class Session:
         expr, fx = None, None
         if "expressions" in data:
             expr = Expression.compile(score, lead, data["expressions"])
+            if self.effort:
+                result = self.effort.apply(result, score, data["plan"], voice.timing, expr)
         if "techniques" in data:
             fx = techniques.Techniques(score, lead, data["techniques"], prior=self.singer, texture=self.rough)
         checkpoint(cancel)
