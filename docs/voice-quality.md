@@ -52,3 +52,18 @@ python experiments/tpu_audit.py --archive data/eval-tpu/TPUVQ_v1.zip --out outpu
 ~~~powershell
 python experiments/extreme_paired.py --data data/emvd --out data/emvd-320
 ~~~
+
+## 保留旋律的纹理实验
+
+[训练与复核](../experiments/texture_transfer.py)对清声和粗糙成对元音学习 48 带的对数功率形状关系。每带只含偏置及一个限于 0 到 1 的斜率。斜率带相邻频带平滑，向共享值收缩。不使用歌手编号、音高、元音标签或同一歌手的目标样本进行推理。[推理模块](../utvocal/texture.py)在 5 ms 帧上按 65 ms 短时统计调制白噪声，跟随输入能量。保护低频时，650 Hz 以下随机振幅乘 0.32，至 1,650 Hz 线性恢复为 1，省下的功率分配回清声。
+
+验证用独立的 80 ms 窗，比较 80 Hz 起 23 个三分之一倍频程上去均值的对数能量。目标模板是同一人同域三个真实极端元音，清声模板另算。身份用同元音同音域的其他歌手作干扰。50 ms 时域音高计只以清声可测窗为分母，输出未检出计失败。三个固定随机种子重复的窗并非独立样本。
+
+在三名验证歌手上对照五种谱形及三种随机激励，保留 local_shelf，强度 0.55。此时清声到真实极端参照的谱形 MAE 从 9.061 降至 5.982 dB。清声模板 54/54 个元音命中，真实极端模板 52/54。按清声实测音高 ±50 音分命中 1,265/1,272，无八度错。去掉低频保护后相同强度只剩 24.8% 的音高命中。再提高到 0.85 虽然 MAE 较低，清声模板命中降为 50/54。候选本地 SHA-256 为 `de801548b6e2dcf93b04b5bc8f206c9a7e82ac61649d93fee3668ba7ecf77847`。冻结后对照原形状、清声加固定谱差、群体形状、局部斜率及去掉低频保护。只比较数值。
+
+~~~powershell
+python experiments/texture_transfer.py --data data/emvd-320 --out outputs/rough/dev
+$root = "outputs/rough/dev"
+$files = "source_shelf","offset_shelf","population_shelf","local_white","local_shelf" | ForEach-Object { "$root/$_.json" }
+python experiments/texture_transfer.py --data data/emvd-320 --out outputs/rough/test --frozen $files
+~~~
