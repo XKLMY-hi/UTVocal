@@ -51,6 +51,20 @@ class BundleTests(unittest.TestCase):
             kit.verify(other,self.root/"no-extract")
         self.assertFalse((self.root/"no-extract").exists())
 
+    def test_svs_profile_has_no_training_or_voice_artifacts(self):
+        self.assertEqual(len(kit.SVS),len(set(kit.SVS)))
+        for file in kit.SVS:
+            self.assertTrue(Path(file).parts[0] in {"requirements.txt","utvocal","experiments","tests",
+                                                    "recipes","examples","docs"})
+            self.assertIn(Path(file).suffix,{".py",".md",".json",".txt",".ust"})
+        files = {name:b"test" for name in kit.SVS}
+        with self.assertRaises(ValueError):
+            kit.metadata("svs","f"*40,dict(files,**{"data/svs-A/manifest.json":b"private"}))
+        with self.assertRaises(ValueError):
+            kit.metadata("svs","f"*40,dict(files,**{"utvocal/extra.py":b"other"}))
+        kit.pack(self.root/"svs.zip","svs","e"*40,files)
+        self.assertEqual(kit.verify(self.root/"svs.zip")["profile"],"svs")
+
 
 if __name__=="__main__":
     unittest.main()

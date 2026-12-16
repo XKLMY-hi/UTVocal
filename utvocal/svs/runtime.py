@@ -1,0 +1,113 @@
+"""Resident inference with UST pre-planning, manual pitch edits and a fixed voice code.
+
+Only the profile importer needs access to the voicebank. This engine has no
+corpus, target phrase, waveform encoder, resampler or retrieval interface.
+"""
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from .. import acoustic as am, analysis_v2 as ac, performance as perf, score_commands, tuning
+from ..dsp import HOP
+from ..joint import acoustics as ja, phrasing, render, tract as tr
+from ..joint.profile import Profile
+from ..score import pitch_plan
+from . import artifact, storage
+
+
+class RelativePitch:
+    def __init__(self,model,device):
+        self.model,self.device = model,device
+
+    @torch.inference_mode()
+    def predict(self,units,samples,lead):
+        features,active = tuning.design(units,samples,lead)
+        base = pitch_plan(units,samples,lead,vibrato=False)
+        x = torch.as_tensor(features,device=self.device)[None]
+        correction = self.model(x)[0].cpu().numpy()*100.
+        return tuning.apply_correction(base,correction,active)
+
+
+class Engine:
+    def __init__(self,folder,profile=None,*,device="cpu",anchor="mean100"):
+        if device not in ("cpu","cuda") or anchor not in render.MODES:
+            raise ValueError("Invalid runtime device or anchor")
+        pair = artifact.read(folder)
+        self.device = torch.device(device)
+        self.net = pair.frontend.to(self.device)
+        self.wave = pair.generator.to(self.device)
+        self.timing = pair.clock
+        self.tuner = RelativePitch(self.net.pitch,self.device)
+        self.table = pair.table
+        self.anchor = anchor
+        self.metadata = pair.metadata
+        self.proof = dict(field=self.metadata["sha256"][artifact.FIELD],
+                          timing=storage.digest([self.timing.weights.tolist(),self.timing.medians.tolist()]),
+                          tuner=self.metadata["sha256"][artifact.WEIGHTS])
+        self.projection = ja.Projection(pair.field)
+        self.set_profile(profile)
+
+    def set_profile(self,profile=None):
+        if isinstance(profile,(Path,str)):
+            profile = Profile.load(Path(profile))
+        if profile is not None and (not isinstance(profile,Profile) or profile.field!=self.proof["field"]):
+            raise ValueError("Re-import the voice with the field in this export")
+        code = profile.code.copy() if profile else np.zeros((tr.K,tr.N),np.float32)
+        bank = self.projection.bank(code)
+        self.code,self.bank = torch.as_tensor(code,device=self.device)[None],bank
+
+    def preview(self,score,*,pitch_style=None,breath_path=None):
+        state = score_commands.settings(score,self.timing,self.tuner,self.proof["timing"],self.proof["tuner"])
+        if breath_path is not None:
+            state["breaths"] = render.suggestions(score,self.timing,breath_path)
+        if pitch_style is not None:
+            state = pitch_style.preview(state,score)
+        return state
+
+    @torch.inference_mode()
+    def prepare(self,score,state=None,*,variation=0.,seed=421,steps=4):
+        if state is None:
+            state = self.preview(score)
+        items,marks,lead,key,curve = score_commands.landmarks(self,score,state)
+        plan = am.design(items,marks,score.samples,lead=lead,pitch=curve)
+        seq = phrasing.timeline(items,marks,score.samples,render.lengths(items,state),lead=lead)
+        if not np.array_equal(plan.on,seq.on):
+            raise ValueError("Inconsistent score and phone clocks")
+        y,color = ja.base(self.table,"guided",self.bank,seq.state,seq.midi)
+        tokens,features,midi,color = (torch.as_tensor(x,device=self.device)[None]
+                                      for x in (seq.tokens,seq.features,seq.midi,color))
+        delta = self.net.predict(tokens,features,midi,self.code,color,variation=variation,
+                                 seed=seed,steps=steps)
+        y += delta[0].cpu().numpy()*ja.SCALE
+        p = render.apply(am.controls(y,plan),seq,self.bank,self.anchor)
+        spans,nuclei = perf.segments(items,marks)
+        return perf.Prediction(key,plan,p,spans,nuclei)
+
+    @torch.inference_mode()
+    def synthesize(self,prediction,*,expression=None,techniques=None,seed=421):
+        plan = prediction.plan
+        samples = plan.lead+plan.samples
+        n = (samples+HOP-1)//HOP
+        if (prediction.controls.shape!=(n,ac.CHANNELS) or plan.pitch.shape!=(n,)
+                or not np.isfinite(prediction.controls).all() or not np.isfinite(plan.pitch).all()
+                or not -6900.<=plan.pitch.min()<=plan.pitch.max()<=5800.):
+            raise ValueError("Invalid predicted acoustic controls or edited pitch")
+        p = torch.as_tensor(prediction.controls,device=self.device,dtype=torch.float32)[None]
+        f0 = torch.as_tensor(plan.pitch,device=self.device,dtype=torch.float32)[None,:,None]
+        gesture = prediction.gesture(expression,self.device)
+        cue = None
+        if techniques is not None:
+            from ..techniques import Techniques
+            if not isinstance(techniques,Techniques):
+                raise ValueError("Expected score-aligned technique curves")
+            techniques.validate(prediction.score_sha256,plan.lead,samples,"auto")
+            cue = techniques.for_plan(prediction,p)
+            p = cue.condition(p)
+        y = self.wave.synthesize_controls(p,f0,seed=seed,gesture=gesture)
+        if cue is not None:
+            y = cue.apply(y)
+        audio = prediction.gate(y[0].cpu().numpy())
+        if len(audio)!=samples or not np.isfinite(audio).all():
+            raise ValueError("Inconsistent generated waveform")
+        return audio

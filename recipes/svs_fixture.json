@@ -1,0 +1,46 @@
+{
+  "name": "fixture",
+  "seed": 46019,
+  "generator": {
+    "width": 32,
+    "depth": 2,
+    "expansion": 2
+  },
+  "critics": {
+    "width": 4,
+    "periods": [
+      3
+    ],
+    "transforms": [
+      512
+    ]
+  },
+  "acoustic": {
+    "width": 32,
+    "depth": 2,
+    "flow_depth": 2,
+    "pitch_width": 32
+  },
+  "wave": {
+    "steps": 4,
+    "batch": 2,
+    "frames": 64,
+    "lr": 0.0005,
+    "warmup": 1,
+    "validate": 2,
+    "save": 1,
+    "panel": 1
+  },
+  "score": {
+    "steps": 4,
+    "batch": 2,
+    "frames": 96,
+    "lr": 0.001,
+    "warmup": 1,
+    "validate": 2,
+    "save": 1,
+    "panel": 1
+  },
+  "critic_start": 2,
+  "critic_ramp": 2
+}

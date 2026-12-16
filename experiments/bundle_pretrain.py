@@ -51,7 +51,39 @@ BASE = (
     "tests/test_resampling.py",
 )
 EXTRA = ("docs/pretrain.md", "recipes/pretrain.json")
-PROFILES = {"smoke":BASE, "pretrain":BASE+EXTRA}
+# Public code and notation only. Source archives, model checkpoints and the
+# three-file prepared corpus have separate transport and provenance.
+SVS = (
+    "requirements.txt",
+    "docs/svs-pretrain.md",
+    "recipes/svs_fixture.json",
+    "recipes/svs_rehearsal.json",
+    "recipes/svs_pretrain.json",
+    "recipes/svs_sources.json",
+    "examples/sora.ust",
+    "examples/sora.expression.json",
+    "tests/test_svs.py",
+    "tests/test_svs_pipeline.py",
+    "tests/test_bundle.py",
+) + tuple("utvocal/svs/"+part+".py" for part in (
+    "__init__ __main__ adversarial artifact checks config fixture runtime score_data score_model "
+    "score_task storage training wave wave_task").split()
+) + tuple("utvocal/"+part+".py" for part in (
+    "__init__ __main__ acoustic analysis_v2 articulation bandwidth bank_timbre code_texture codec "
+    "completion dsp expression harmonics high_grid inference japanese latent loose material_effects "
+    "mixed performance periodicity phrase provenance registers resampling runtime_v2 score "
+    "score_commands singer_prior techniques texture timbre tuning unit_modes upper_pitch upper_prior "
+    "v2 voicebank vowel_prior vowel_profile bridge resident worker").split()
+) + tuple("utvocal/joint/"+part+".py" for part in (
+    "__init__ acoustics anchor cv_source deblur effort effort_curve energy intonation modulation "
+    "nit nuclei onset_import onsets options phrasing pjs profile recenter recordings recovery "
+    "render scaling sequence tract voice_pitch").split()
+) + tuple("utvocal/pretrain/"+part+".py" for part in "__init__ corpus features materials nitech".split()
+) + tuple("experiments/"+part+".py" for part in (
+    "audit_harmonics bundle_pretrain check_pitch compare_codec compare_numeric fetch_corpus fit_attacks "
+    "joint_scores numeric_audit performance_data prepare_phase0 prepare_pitch prepare_svs verify_extremes").split())
+PROFILES = {"smoke":BASE, "pretrain":BASE+EXTRA, "svs":SVS}
+MEMBERS = frozenset().union(*PROFILES.values(),(MANIFEST,))
 
 
 def digest(data):
@@ -107,7 +139,7 @@ def verify(path,destination=None):
     with ZipFile(path) as archive:
         members = archive.infolist()
         names = [item.filename for item in members]
-        if (len(names)!=len(set(names)) or MANIFEST not in names or set(names)-set(BASE+EXTRA+(MANIFEST,))
+        if (len(names)!=len(set(names)) or MANIFEST not in names or set(names)-MEMBERS
                 or any(item.file_size>2**20 or item.external_attr>>16 != 0o100644 for item in members)):
             raise ValueError("Unexpected kit member, size, type or duplicate")
         doc = json.loads(archive.read(MANIFEST).decode("utf8"))

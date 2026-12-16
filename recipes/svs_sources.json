@@ -1,0 +1,130 @@
+{
+  "format": "utvocal.svs.corpus.v1",
+  "sr": 48000,
+  "hop": 240,
+  "analysis": "utvocal.analysis.v2.1",
+  "identities": "a25a516f416b84d1260f5dbfbcf6408db798738f8c15bc2f0000c709abd364fb",
+  "stats": {
+    "train/lux": {
+      "clips": 424,
+      "frames": 342688,
+      "notes": 0,
+      "phones": 0,
+      "scored": 0
+    },
+    "train/nit": {
+      "clips": 19,
+      "frames": 219240,
+      "notes": 1981,
+      "phones": 3898,
+      "scored": 19
+    },
+    "train/pjs": {
+      "clips": 70,
+      "frames": 227932,
+      "notes": 2746,
+      "phones": 5289,
+      "scored": 68
+    },
+    "train/reclist": {
+      "clips": 1441,
+      "frames": 1104908,
+      "notes": 0,
+      "phones": 17128,
+      "scored": 0
+    },
+    "train/texture": {
+      "clips": 6355,
+      "frames": 5084440,
+      "notes": 0,
+      "phones": 0,
+      "scored": 0
+    },
+    "train/vocalset": {
+      "clips": 2313,
+      "frames": 3935648,
+      "notes": 0,
+      "phones": 0,
+      "scored": 0
+    },
+    "valid/nit": {
+      "clips": 6,
+      "frames": 71040,
+      "notes": 706,
+      "phones": 1377,
+      "scored": 6
+    },
+    "valid/pjs": {
+      "clips": 15,
+      "frames": 53136,
+      "notes": 500,
+      "phones": 1062,
+      "scored": 13
+    },
+    "valid/reclist": {
+      "clips": 231,
+      "frames": 183480,
+      "notes": 0,
+      "phones": 2785,
+      "scored": 0
+    },
+    "valid/texture": {
+      "clips": 798,
+      "frames": 624028,
+      "notes": 0,
+      "phones": 0,
+      "scored": 0
+    },
+    "valid/vocalset": {
+      "clips": 365,
+      "frames": 640628,
+      "notes": 0,
+      "phones": 0,
+      "scored": 0
+    }
+  },
+  "sources": {
+    "changes": "Training partitions, mono 48 kHz conversion, peak scaling, 5 ms acoustic labels, written mora and phone conversion. English reclists supply waveform targets only.",
+    "lux": {
+      "author": "Lami",
+      "license": "CC-BY-4.0",
+      "sha256": "9cf89f36330eebaacd007c9113920ee70997e823aef54cf23fc0a0b427616e1e",
+      "title": "Lux Japanese Speech Corpus (raw ITA)",
+      "url": "https://huggingface.co/datasets/Lami/Lux-Japanese-Speech-Corpus"
+    },
+    "nit": {
+      "author": "Nagoya Institute of Technology, Department of Computer Science (2004-2015), HTS Working Group",
+      "license": "CC-BY-3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "sha256": "5bbcc1c8046c940b2f231b9fc991ae9d8a77a92533c5b453fd1dcdfdf4377f89",
+      "title": "Nitech Japanese Singing Voice Database NIT SONG070 F001 (HTS demo subset)",
+      "url": "https://hts.sp.nitech.ac.jp/archives/2.3/HTS-demo_NIT-SONG070-F001.tar.bz2"
+    },
+    "pjs": {
+      "author": "Junya Koguchi and Shinnosuke Takamichi (2020)",
+      "labels": "https://github.com/UtaUtaUtau/pjs-manual-labels/tree/022d09bffeda9ca122d59a9e5ebfcedd98f5709a",
+      "labels_sha256": "26ae51878467e444049b690dbd41181a10fb48d2152efe18f168ff60f909ea80",
+      "license": "CC-BY-SA-4.0",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "sha256": "683c00253ee35a62d50de0375bb9d8e003a74338d4ce3495ac3f7ad096abc1ca",
+      "source": "https://sites.google.com/site/shinnosuketakamichi/research-topics/pjs_corpus",
+      "tags": "PJS Manual Labels v2 by UtaUtaUtau",
+      "title": "PJS: Phoneme-balanced Japanese Singing-voice corpus v1.1"
+    },
+    "reclist": {
+      "author": "wik_wav",
+      "license": "CC-BY-4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "sha256": "aa120ae69efc657d92a63564d811911d75eb496e5dbf5facf1e153895a2875f6",
+      "title": "Lem Singing Corpus",
+      "url": "https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8"
+    },
+    "vocalset": {
+      "author": "Julia Wilkins, Prem Seetharaman, Alison Wahl, Bryan Pardo",
+      "license": "CC-BY-4.0",
+      "sha256": "df3dbe37b3dd840dce4bf7a4d2545d36daf38abc63a368f0e2003764aa7fa124",
+      "title": "VocalSet: A Singing Voice Dataset (VocalSet11.zip)",
+      "url": "https://zenodo.org/records/1442513"
+    }
+  }
+}

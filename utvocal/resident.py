@@ -24,8 +24,11 @@ def arguments(parser):
     from . import score_commands
     from .joint.options import propose
     from .joint.render import MODES
-    for k in ("joint-model", "field", "timing", "tuner", "checkpoint"):
-        parser.add_argument("--"+k, type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--joint-model",type=Path,help="V2 score model with separate codec and clock files")
+    mode.add_argument("--svs-model",type=Path,help="Standalone paired SVS export folder")
+    for k in ("field", "timing", "tuner", "checkpoint"):
+        parser.add_argument("--"+k, type=Path)
     parser.add_argument("--profile", action="append", type=Path,
                         help="Repeat to preload multiple private voice codes, indexed from zero")
     parser.add_argument("--intonation", type=Path)
@@ -33,7 +36,7 @@ def arguments(parser):
     propose(parser, multiple=True)
     onset_import.add_arguments(parser, multiple=True)
     parser.add_argument("--bound-energy", action="store_true", help="Limit upper oscillator power correction")
-    parser.add_argument("--anchor", choices=MODES, default="none")
+    parser.add_argument("--anchor", choices=MODES, help="Defaults to none on V2 and mean100 on SVS")
     parser.add_argument("--singer-prior", type=Path)
     parser.add_argument("--rough-model", type=Path)
     parser.add_argument("--effort-model", type=Path, help="Optional learned spectrum response to effort")
@@ -66,10 +69,22 @@ class Session:
         self.voices = []
         if a.profile and len(a.profile) > 64:
             raise ValueError("Preload at most 64 private profiles")
-        base = Engine(a.joint_model, a.field, a.timing, a.tuner, correction=a.anchor, device=a.device)
+        self.svs = a.svs_model is not None
+        if self.svs:
+            from .svs.runtime import Engine as Singing
+            if (any((a.field,a.timing,a.tuner,a.checkpoint,a.code_model,a.upper_model,a.intonation,
+                     a.bound_energy)) or a.high_grid!="point" or a.texture!="noise"):
+                raise ValueError("The SVS pair supplies its own weights, clock, F0 prior and excitation")
+            base = Singing(a.svs_model,device=a.device,anchor=a.anchor or "mean100")
+        else:
+            if not all((a.field,a.timing,a.tuner,a.checkpoint)):
+                raise ValueError("A V2 joint model requires --field --timing --tuner --checkpoint")
+            base = Engine(a.joint_model, a.field, a.timing, a.tuner, correction=a.anchor, device=a.device)
         for path in a.profile or [None]:
             voice = copy(base)
-            if path:
+            if self.svs:
+                voice.set_profile(path)
+            elif path:
                 voice.profile = Profile.load(path)
                 voice.bank = voice.profile.bank(voice)
             self.voices.append(voice)
@@ -92,16 +107,25 @@ class Session:
             self.effort = Response.load(a.effort_model)
         if a.bound_energy and a.high_grid != "point":
             raise ValueError("Use --bound-energy with the standard oscillator grid")
-        self.codec = V2Codec(a.checkpoint, a.device)
-        grid = "limit" if a.bound_energy else a.high_grid
-        high_grid.configure(self.codec, grid)
-        self.kind = code_texture.load(self.codec, a.texture, a.code_model)
-        self.upper = code_texture.Upper.load(self.codec, a.upper_model) if a.upper_model else None
+        if self.svs:
+            grid,texture = "continuous","svs"
+            self.kind = self.upper = self.codec = None
+            checkpoint_hash = model_hash = base.proof["tuner"]
+            field_hash = base.proof["field"]
+        else:
+            self.codec = V2Codec(a.checkpoint, a.device)
+            grid = "limit" if a.bound_energy else a.high_grid
+            texture = a.texture
+            high_grid.configure(self.codec, grid)
+            self.kind = code_texture.load(self.codec, a.texture, a.code_model)
+            self.upper = code_texture.Upper.load(self.codec, a.upper_model) if a.upper_model else None
+            checkpoint_hash = self.codec.checkpoint
+            model_hash,field_hash = base.models
         self.singer = SingerPrior.load(a.singer_prior)[0] if a.singer_prior else None
         self.rough = Texture.load(a.rough_model)[0].to(a.device).eval() if a.rough_model else None
         self.info = dict(device=a.device, threads=torch.get_num_threads(), anchor=base.anchor,
-                         texture=a.texture, grid=grid, codec=self.codec.checkpoint,
-                         voice=base.models[0], field=base.models[1], timing=base.proof["timing"],
+                         texture=texture, grid=grid, codec=checkpoint_hash,
+                         voice=model_hash, field=field_hash, timing=base.proof["timing"],
                          tuner=base.proof["tuner"], profiles=[sha256(p) for p in a.profile or []],
                          intonation=self.transitions.fingerprint if self.transitions else None,
                          connection_style=self.transitions.amount if self.transitions else None,
@@ -157,8 +181,11 @@ class Session:
         if "techniques" in data:
             fx = techniques.Techniques(score, lead, data["techniques"], prior=self.singer, texture=self.rough)
         checkpoint(cancel)
-        y = performance.synthesize(self.codec, result, kind=self.kind, expression=expr, techniques=fx,
-                                   upper=self.upper, seed=seed)
+        if self.svs:
+            y = voice.synthesize(result,expression=expr,techniques=fx,seed=seed)
+        else:
+            y = performance.synthesize(self.codec, result, kind=self.kind, expression=expr, techniques=fx,
+                                       upper=self.upper, seed=seed)
         checkpoint(cancel)
         header, pcm = bridge.place(y, origin, lead, rate)
         header.update(score_sha256=result.score_sha256, native_lead=lead, native_samples=len(y),

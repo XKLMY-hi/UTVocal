@@ -1,0 +1,197 @@
+"""Complete CPU replay, interruption integrity and independent offline loading."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+import io
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import soundfile as sf
+import torch
+
+from utvocal import analysis_v2 as ac, score
+from utvocal.joint.profile import Profile
+from utvocal.svs import artifact,checks,storage,training
+from utvocal.svs.__main__ import main
+from utvocal.svs.runtime import Engine
+
+
+class Pipeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.threads = torch.get_num_threads()
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        cls.out = cls.root/"split"
+        cls.model = cls.out/"inference"
+        cls.song = training.ROOT/"examples"/"sora.ust"
+        with redirect_stdout(io.StringIO()):
+            cls.report = checks.rehearse(cls.out,micro=1,rounds=1)
+        cls.sheet = score.read_ust(cls.song)
+        cls.serve = Engine(cls.model)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+        torch.set_num_threads(cls.threads)
+
+    def test_replay_all_parameters_and_optimizers(self):
+        def compare(a,b):
+            if isinstance(a,torch.Tensor):
+                self.assertTrue(torch.equal(a,b))
+            elif isinstance(a,dict):
+                self.assertEqual(set(a),set(b))
+                for k in a:
+                    compare(a[k],b[k])
+            elif isinstance(a,(list,tuple)):
+                for u,v in zip(a,b,strict=True):
+                    compare(u,v)
+            else:
+                self.assertEqual(a,b)
+        recipe = checks.recipe("fixture")
+        store = training.load_corpus(self.out/"procedure",recipe)
+        for stage in ("wave","score"):
+            dst = self.root/"continuous"/stage
+            with redirect_stdout(io.StringIO()):
+                training.train(stage=stage,store=store,recipe=recipe,out=dst,micro=1)
+            fresh = training.read_state(dst/"resume.pt")
+            replay = training.read_state(self.out/stage/"resume.pt")
+            for key in ("networks","optimizers","proof","best"):
+                compare(fresh[key],replay[key])
+            self.assertEqual([h["valid"] for h in fresh["history"]],[h["valid"] for h in replay["history"]])
+            broken = deepcopy(replay)
+            broken["best"]["step"] = 0
+            with self.assertRaises(ValueError):
+                training.verify_checkpoint(broken)
+            broken = deepcopy(replay)
+            broken["optimizers"][stage]["state"].popitem()
+            with self.assertRaises(ValueError):
+                training.verify_checkpoint(broken)
+            self.assertNotEqual(replay["best"]["step"],0)
+            self.assertEqual(self.report["stages"][stage]["resumed"],2)
+
+    def test_stop_between_validations_and_refuse_stale_resume(self):
+        recipe = checks.recipe("fixture")
+        store = training.load_corpus(self.out/"procedure",recipe)
+        path = self.root/"detour"
+        args = dict(stage="wave",store=store,recipe=recipe,out=path,micro=1)
+        with redirect_stdout(io.StringIO()):
+            training.train(**args,stop_after=1)
+            with self.assertRaises(ValueError):
+                training.train(**dict(args,micro=2),resume=True,stop_after=2)
+            with self.assertRaises(ValueError):
+                artifact.read_best(path,"wave")
+            run = training.train(**args,resume=True,stop_after=2)
+        self.assertEqual(run["history"][-1]["throughput"]["steps"],2)
+        with self.assertRaises(FileExistsError):
+            training.train(**args)
+        with self.assertRaises(ValueError):
+            training.train(**dict(args,micro=3))
+        alternate = self.root/"other"
+        state = training.read_state(path/"resume.pt")
+        state["proof"]["data"] = "b"*64
+        training.atomic(path/"resume.pt",state,binary=True)
+        with self.assertRaisesRegex(ValueError,"same recipe"):
+            artifact.export(path,self.out/"score",alternate)
+        self.assertFalse(alternate.exists())
+
+    def test_five_seconds_replay_without_corpus_or_global_rng(self):
+        report = self.report["renderer"]
+        self.assertEqual(report["signal"]["samples"],240000)
+        self.assertEqual(report["repeated_sample_max_change"],0.)
+        self.assertEqual(report["other_controls_max_change"],0.)
+        self.assertEqual(set(self.model.iterdir()),{self.model/name for name in ("model.json","networks.pt","field.json")})
+        with patch.object(storage.Store,"__init__",side_effect=AssertionError("No training data")):
+            engine = Engine(self.model)
+            first = engine.prepare(self.sheet)
+            state = engine.preview(self.sheet)
+            torch.manual_seed(5442)
+            y = engine.synthesize(first)
+            torch.manual_seed(12)
+            again = self.serve.prepare(self.sheet,state)
+            np.testing.assert_array_equal(y,self.serve.synthesize(again))
+        with patch.object(engine.tuner,"predict",side_effect=AssertionError("Replaced manual curve")):
+            curve = np.array(state["cents_from_A4"],np.float32)+150.
+            manual = engine.prepare(self.sheet,dict(state,cents_from_A4=curve.tolist()))
+            same = first.with_pitch(curve)
+            np.testing.assert_array_equal(manual.controls,same.controls)
+            self.assertFalse(np.array_equal(engine.synthesize(manual),y))
+        for bad in (dict(hop=120),dict(score_sha256="bad"),dict(tuner="stale"),
+                    dict(cents_from_A4=[0.]),dict(cents_from_A4=[float("nan")]*1000)):
+            with self.assertRaises(ValueError):
+                engine.prepare(self.sheet,dict(state,**bad))
+
+    def test_voice_change_and_variation_do_not_replace_pitch(self):
+        engine = Engine(self.model)
+        doc = engine.preview(self.sheet)
+        a = engine.prepare(self.sheet,doc)
+        code = np.tile(np.linspace(-.1,.1,32),(5,1))
+        with self.assertRaises(ValueError):
+            engine.set_profile(Profile("f"*64,(1,)*5,code))
+        engine.set_profile(Profile(engine.proof["field"],(1,)*5,code))
+        b = engine.prepare(self.sheet,doc)
+        self.assertGreater(np.abs(a.controls[:,ac.ENV]-b.controls[:,ac.ENV]).max(),.01)
+        np.testing.assert_array_equal(a.plan.pitch,b.plan.pitch)
+        c = engine.prepare(self.sheet,doc,variation=.4,seed=42)
+        d = engine.prepare(self.sheet,doc,variation=.4,seed=42)
+        self.assertFalse(np.array_equal(b.controls,c.controls))
+        np.testing.assert_array_equal(c.controls,d.controls)
+        np.testing.assert_array_equal(c.plan.pitch,a.plan.pitch)
+        with self.assertRaises(ValueError):
+            engine.prepare(self.sheet,doc,variation=1.5)
+
+    def test_cli_and_changed_export(self):
+        path = self.root/"editor"
+        curve = path/"pitch.json"
+        wave = path/"edited.wav"
+        args = ["--model",str(self.model)]
+        with redirect_stdout(io.StringIO()):
+            main(["plan",str(self.song),str(curve)]+args)
+            main(["render",str(self.song),str(wave),"--pitch",str(curve),
+                  "--expressions",str(self.song.with_suffix(".expression.json"))]+args)
+        x,sr = sf.read(wave)
+        self.assertEqual((len(x),sr),(240000,48000))
+        self.assertGreater(float(x.std()),.001)
+        self.assertLessEqual(abs(x).max(),10**(-1./20.))
+        with self.assertRaises(FileExistsError):
+            main(["plan",str(self.song),str(curve)]+args)
+        altered = self.root/"altered"
+        shutil.copytree(self.model,altered)
+        file = altered/"model.json"
+        meta = json.loads(file.read_text(encoding="utf8"))
+        meta["selection"]["score"]["selected"] = 0
+        file.write_text(json.dumps(meta),encoding="utf8")
+        with self.assertRaises(ValueError):
+            Engine(altered)
+        with (altered/"networks.pt").open("ab") as f:
+            f.write(b"changed")
+        with self.assertRaises(ValueError):
+            Engine(altered)
+
+    def test_worker_payload_matches_standalone_and_preserves_preroll(self):
+        import argparse
+        from utvocal import bridge,resident
+        parser = argparse.ArgumentParser()
+        resident.arguments(parser)
+        args = ["--svs-model",str(self.model)]
+        session = resident.Session(parser.parse_args(args))
+        self.assertIsNone(session.codec)
+        doc = bridge.serialize(score.Score((score.Note("か",64,0,48000),),48000))
+        preview,_ = session.dispatch("preview",dict(score=doc))
+        lead = preview["plan"]["lead"]
+        self.assertGreater(lead,120)
+        self.assertFalse(preview["editable"][0])
+        request = dict(score=doc,plan=preview["plan"],origin=799)
+        header,y = session.dispatch("render",request)
+        expected = self.serve.synthesize(self.serve.prepare(bridge.parse(doc),preview["plan"]))
+        self.assertEqual(header["origin"],799-lead)
+        self.assertEqual(header["native_samples"],48000+lead)
+        np.testing.assert_array_equal(y,expected)
+        with self.assertRaises(ValueError):
+            session.dispatch("render",dict(request,bank="unexpected"))
+        with self.assertRaises(ValueError):
+            resident.Session(parser.parse_args(args+["--checkpoint","legacy.pt"]))

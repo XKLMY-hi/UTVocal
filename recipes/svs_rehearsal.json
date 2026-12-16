@@ -1,0 +1,52 @@
+{
+  "name": "rehearsal",
+  "seed": 46019,
+  "generator": {
+    "width": 384,
+    "depth": 10,
+    "expansion": 3
+  },
+  "critics": {
+    "width": 24,
+    "periods": [
+      2,
+      3,
+      5,
+      7,
+      11
+    ],
+    "transforms": [
+      512,
+      1024,
+      2048
+    ]
+  },
+  "acoustic": {
+    "width": 256,
+    "depth": 8,
+    "flow_depth": 4,
+    "pitch_width": 96
+  },
+  "wave": {
+    "steps": 12,
+    "batch": 16,
+    "frames": 120,
+    "lr": 0.00016,
+    "warmup": 3,
+    "validate": 6,
+    "save": 3,
+    "panel": 2
+  },
+  "score": {
+    "steps": 12,
+    "batch": 16,
+    "frames": 320,
+    "lr": 0.00045,
+    "warmup": 3,
+    "validate": 6,
+    "save": 3,
+    "panel": 2
+  },
+  "critic_start": 5,
+  "critic_ramp": 4
+}

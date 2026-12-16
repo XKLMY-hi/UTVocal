@@ -1,0 +1,200 @@
+"""Independent score, source-filter and corpus boundary checks."""
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from experiments import prepare_svs as prep
+from utvocal import analysis_v2 as ac, articulation as art
+from utvocal.dsp import SR
+from utvocal.joint import acoustics as ja
+from utvocal.svs import checks,config,fixture,score_data as sd,storage,training,wave,wave_task
+from utvocal.svs.score_model import ScoreModel
+from utvocal.svs.score_task import loss,weights
+
+
+class NetworkTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.threads = torch.get_num_threads()
+        torch.set_num_threads(1)
+
+    @classmethod
+    def tearDownClass(cls):
+        torch.set_num_threads(cls.threads)
+
+    def test_exact_trial_geometry(self):
+        target,trial = checks.recipe("pretrain"),checks.recipe("rehearsal")
+        checks.verify_shapes(trial,target)
+        self.assertEqual(target,config.Recipe.parse(target.as_dict()))
+        self.assertGreater(target.score.rate(500),target.score.rate(1))
+        self.assertLess(target.wave.rate(target.wave.steps),target.wave.rate(target.wave.warmup))
+        with self.assertRaises(ValueError):
+            checks.verify_shapes(replace(trial,wave=replace(trial.wave,batch=4)),target)
+        with self.assertRaises(ValueError):
+            replace(trial,critic_start=trial.wave.steps+1)
+        with self.assertRaises(ValueError):
+            training.precision(torch.device("cpu"),"bf16")
+
+    def test_explicit_pulse_and_minimum_phase(self):
+        for n in (120.,240.,600.):
+            hz = torch.full((1,200,1),n)
+            source = wave.pulse(hz,torch.zeros(1,1))
+            self.assertEqual(tuple(source.shape),(1,SR))
+            self.assertLess(abs(float(source.mean())),1.e-4)
+            self.assertAlmostEqual(float(source.square().mean()),1.,places=4)
+            d = int(SR/n)
+            torch.testing.assert_close(source[:,d:],source[:,:-d],atol=5.e-5,rtol=1.e-5)
+            mag = torch.fft.rfft(source).abs()[0]
+            self.assertLess(float(mag[22200:].max()/mag.max()),1.e-4)
+        self.assertEqual(wave.minimum_phase(torch.zeros(2,513)).abs().max(),0.)
+        env = torch.randn(2,10,513,requires_grad=True)
+        wave.minimum_phase(env).square().mean().backward()
+        self.assertTrue(torch.isfinite(env.grad).all())
+
+    def test_measured_pitch_never_used_as_carrier(self):
+        _,_,data = fixture.utterance(0,0)
+        g = wave.Generator(checks.recipe("fixture").generator).eval()
+        p = torch.from_numpy(data[80:144])[None]
+        f0 = torch.full((1,64,1),-600.)
+        altered = p.clone()
+        altered[...,ac.PITCH] += 700
+        a,b = (g.synthesize_controls(q,f0) for q in (p,altered))
+        self.assertTrue(torch.equal(a,b))
+        self.assertGreater(float((a-g.synthesize_controls(p,f0+700)).std()),.01)
+        self.assertGreater(float((a-g.synthesize_controls(p,f0,seed=422)).std()),0.)
+        # A zero periodic strength still permits stochastic unvoiced speech.
+        quiet = p.clone()
+        quiet[...,ac.STRENGTH] = 0.
+        torch.testing.assert_close(g.synthesize_controls(quiet,f0),
+                                   g.synthesize_controls(quiet,f0+500),rtol=0.,atol=0.)
+        p = p.clone()
+        p[...,ac.LEVEL] = -2.8
+        self.assertEqual(float(abs(g.synthesize_controls(p,f0)).max()),0.)
+
+    def test_relative_pitch_and_masked_objective(self):
+        a = (art.Mora(0,SR//2,64,"k","a"),art.Mora(SR//2,SR,70,"n","i"))
+        first,raised = (sd.pitch_features(tuple(replace(m,midi=m.midi+k) for m in a),SR,0)
+                        for k in (0,5))
+        np.testing.assert_array_equal(first.features,raised.features)
+        np.testing.assert_allclose(first.base+500,raised.base,atol=1.e-4)
+        mask = torch.zeros(2,64,50)
+        mask[0] = 1.
+        mask[1,16:32,ja.SHAPE] = 1.
+        w = weights(mask)
+        torch.testing.assert_close(w.sum((1,2)),torch.ones(2))
+        self.assertFalse(w[1,:,:2].any())
+        self.assertFalse(w[1,:16].any())
+
+    def test_recording_groups_and_source_filter(self):
+        self.assertEqual(len(prep.EXCLUDE),10)
+        for group in prep.EXCLUDE:
+            self.assertEqual(prep.reclist_split("ja",group),"test")
+        for bad in ("",None):
+            with self.assertRaises(ValueError):
+                prep.reclist_split("ja",bad)
+        label = dict(ph_seq="hh a xn",ph_dur="0.10 0.15 0.25",note_seq="rest A4 A4")
+        self.assertEqual(prep.phones(label,.5)[-1],("N",SR//2,69))
+        with self.assertRaises(ValueError):
+            prep.phones(dict(label,note_seq="A4 G4"),.5)
+        with self.assertRaises(ValueError):
+            prep.phones(label,.8)
+
+    def test_raw_base_records_include_pinned_original_hash(self):
+        import hashlib
+        import io
+        import soundfile as sf
+        data = io.BytesIO()
+        sf.write(data,.1*np.sin(np.arange(44100)/30),44100,format="WAV")
+        src = data.getvalue()
+        def records(raw,releases,exclusions):
+            releases.update(vocalset=prep.corpus.VOCALSET_SHA,lux=prep.corpus.LUX_INDEX)
+            yield dict(id="test",family="lux/lux",task="speech",style="ordinary",vowel=None),src
+        with patch.object(prep.corpus,"recordings",records):
+            (result,) = prep.raw_base(Path("unused"),1)
+        self.assertEqual(result[0]["source"],hashlib.sha256(src).hexdigest())
+        self.assertEqual(result[0]["split"],"train")
+        self.assertEqual(len(result[1]),SR)
+
+
+class CorpusTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.threads = torch.get_num_threads()
+        torch.set_num_threads(1)
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.path = Path(cls.temp.name)/"fixture"
+        fixture.build(cls.path)
+        cls.store = storage.Store(cls.path)
+        cls.study = sd.Study(cls.store)
+
+    @classmethod
+    def tearDownClass(cls):
+        del cls.study,cls.store
+        cls.temp.cleanup()
+        torch.set_num_threads(cls.threads)
+
+    def test_exclude_bad_groups_sources_and_clocks(self):
+        for what in ("group","key","source","pcm","start","phones","split"):
+            meta = deepcopy(self.store.meta)
+            a,b = meta["rows"][0],meta["rows"][6]
+            b[what] = [] if what=="phones" else "test" if what=="split" else a[what]
+            meta["identities"] = storage.identities(meta["rows"])
+            meta["stats"] = storage.describe(meta["rows"])
+            with self.subTest(what=what),self.assertRaises(ValueError):
+                storage.validate(meta)
+        with self.assertRaises(ValueError):
+            storage.Store(self.path,lock=storage.lineage(self.store.meta))
+        with self.assertRaises(ValueError):
+            sd.timing([self.store.rows[6]])
+
+    def test_validation_labels_cannot_modify_training_statistics(self):
+        # Change every held-out vowel. No query signal can enter a feature or template.
+        class Altered:
+            rows = self.store.rows
+            def recording(inner,i):
+                x,p = self.store.recording(i)
+                q = p.copy()
+                if inner.rows[i]["split"]=="valid":
+                    q[:,ac.ENV] = np.roll(q[:,ac.ENV],3,axis=1)
+                    q[:,ac.PITCH] += 80.
+                return x,q
+        other = sd.Study(Altered())
+        prior = self.study
+        np.testing.assert_array_equal(other.table,prior.table)
+        np.testing.assert_array_equal(other.field.curve,prior.field.curve)
+        np.testing.assert_array_equal(other.clock.weights,prior.clock.weights)
+        for i in prior.books:
+            np.testing.assert_array_equal(other.books[i],prior.books[i])
+        choice = sd.Choice("score",6,60,0)
+        first,next_ = (a.window(choice,240,"valid") for a in (prior,other))
+        for name in ("features","tokens","code","color","base","pitch_features","midi"):
+            np.testing.assert_array_equal(getattr(first,name),getattr(next_,name))
+        self.assertFalse(np.array_equal(first.target,next_.target))
+
+    def test_deterministic_windows_and_full_gradient(self):
+        train = sd.Windows(self.study,96,301,"train")
+        valid = sd.Windows(self.study,96,301,"valid")
+        a = list(train.choose(43,4))
+        self.assertEqual(a,list(train.choose(43,4)))
+        self.assertFalse({c.index for c in a}&{c.index for c in valid.choose(0,4)})
+        with self.assertRaises(ValueError):
+            self.study.window(a[0],96,"valid")
+        with self.assertRaises(ValueError):
+            list(valid.choose(5,1))
+        crop = wave_task.Crops(self.store,128,201,"train")
+        with self.assertRaises(ValueError):
+            crop.batch([(6,self.store.rows[6]["start"],0.)],"cpu")
+        net = ScoreModel(checks.recipe("fixture").acoustic)
+        b = train.batch([sd.Choice("aligned",0,20,3)],"cpu")
+        self.assertEqual(b.pitch_valid.sum(),0)
+        result = loss(net,b,torch.tensor(ja.SCALE,dtype=torch.float32),
+                      wave_task.generator("cpu",13,1,2),False)
+        result["loss"].backward()
+        self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in net.parameters()))
+        self.assertTrue(all(torch.count_nonzero(p.grad)==0 for p in net.pitch.parameters()))
