@@ -13,8 +13,7 @@ import numpy as np
 import torch
 
 from experiments.check_pitch import track
-from experiments.compare_vowels_v2 import results
-from experiments.vowel_probe import CONTEXTS
+from experiments.compare_vowels_v2 import GROUPS, results
 from experiments.factorial_pitch import PEAKS,fixture,response
 from experiments.numeric_audit import REST,descriptor,pitch_stats
 from experiments.worldline_reference import verify_panel
@@ -113,9 +112,10 @@ def summarize(rows):
 
 
 @torch.inference_mode()
-def score_units(renderer,source,*,technique_cases=None,technique_models=None):
+def score_units(renderer,source,*,technique_cases=None,technique_models=None,technique_factory=None,
+                template_keys=None):
     rows = list(verify_panel(source))
-    if source["panel"]!="ksnm":
+    if source["panel"]!="ksnm" and technique_cases is None:
         raise ValueError("Use only the vowel development panel")
     variants = arms() if technique_cases is None else technique_cases
     samples = []
@@ -144,7 +144,7 @@ def score_units(renderer,source,*,technique_cases=None,technique_models=None):
                 # Restore the verified lyric on the prepared unit so prompts
                 # see the same CV as a normally resolved UST would supply.
                 from utvocal.techniques import Techniques
-                token = CONTEXTS[ctx][item["label"]]
+                token = GROUPS[source["panel"]][ctx][item["label"]]
                 if item["alias"] != f"- {token}{layer}":
                     raise ValueError("Unexpected explicit CV alias")
                 note = replace(note, lyric=token)
@@ -158,7 +158,8 @@ def score_units(renderer,source,*,technique_cases=None,technique_models=None):
                     expr = Expression.compile(score,phrase.lead,settings)
                     y = renderer.render(phrase,expression=expr)
                 else:
-                    prompts = Techniques(score, phrase.lead, settings, **technique_models)
+                    factory = technique_factory or Techniques
+                    prompts = factory(score, phrase.lead, settings, **technique_models)
                     y = renderer.render(phrase, techniques=prompts)
                 if not np.array_equal(expected,phrase.pitch) or len(y)!=phrase.samples or y[:REST].any() or y[-REST:].any():
                     raise ValueError("Unexpected pitch edit, length or rest leakage")
@@ -170,6 +171,23 @@ def score_units(renderer,source,*,technique_cases=None,technique_models=None):
         tables = {n:results(vectors["raw"]["V"],vectors[n]) for n in variants}
         for row in groups:
             row["retrieval"] = {k:v[row["ctx"]][row["label"]] for k,v in tables.items()}
+        if technique_cases is not None:
+            for context in vectors["neutral"]:
+                by_style = {}
+                against_neutral = {}
+                reference = np.mean([matrix for k, matrix in vectors["neutral"].items() if k != context], axis=0)
+                for name in variants:
+                    # No query participates in its own reference. Templates
+                    # are different from the original isolated-vowel test.
+                    reference_key = template_keys[name] if template_keys else name
+                    remaining = [matrix for k, matrix in vectors[reference_key].items() if k != context]
+                    ref = np.mean(remaining, axis=0)
+                    by_style[name] = results(ref, {context:vectors[name][context]})[context]
+                    against_neutral[name] = results(reference, {context:vectors[name][context]})[context]
+                for row in groups:
+                    if row["ctx"] == context:
+                        row["same_style"] = {k:v[row["label"]] for k,v in by_style.items()}
+                        row["neutral_style"] = {k:v[row["label"]] for k,v in against_neutral.items()}
         samples.extend(groups)
         renderer.sources.clear()
         print(layer,len(samples),flush=True)

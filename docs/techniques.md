@@ -54,3 +54,37 @@ python experiments/check_phrase.py data/tyc @shared @fx --metrics-only --tuner $
 ~~~powershell
 python experiments/technique_probe.py --vowels outputs/v2/anchor/ksnm.json --checkpoint $codec --singer-prior outputs/study/chosen/singer.pt --rough-model outputs/rough/dev/local_shelf.json --out outputs/check/tech-panel.json
 ~~~
+
+### 到底丢失了什么
+
+[同唱法诊断](../experiments/technique_probe.py)改用同一层另外三行辅音各自生成的韵腹平均向量作为参照，查询的辅音行不参与模板计算。两列始终用同一组录音，仅改变模板是否也应用所查询的唱法。另给出同唱法时，最近错误类距离减正确类距离的中位差，越大表示容易分开。
+
+| 查找条件 | 中性模板 /160 | 同唱法模板 /160 | 同唱法间隔 dB |
+| --- | ---: | ---: | ---: |
+| 中性 | 154 | 154 | 4.50 |
+| 强声 0.5 / 1 | 146 / 121 | 155 / 157 | 5.41 / 6.02 |
+| 气声谱形 0.5 / 1 | 148 / 108 | 156 / 157 | 4.52 / 3.98 |
+| 粗糙 0.5 / 1 | 148 / 129 | 155 / 154 | 3.98 / 3.26 |
+| 强声 1 加粗糙 1 | 87 | 157 | 4.93 |
+
+模板不匹配解释了相当一部分损失。粗糙满值时，虽然同唱法仍有 154 个命中，类间隔缩小约 28%。另外，唱法差本身使用了歌词元音，如果它代替了录音里的发音，匹配模板的结果会偏高。
+
+[错配实验](../experiments/technique_conflicts.py)把每个韵腹的谱差依次换成其他四个元音的谱差。原波形、目标音高、歌词、时长、正确标签都不变。模板固定使用其他三个辅音行、**正确元音的唱法**，相同发音的四次干预相关。
+
+| 条件 | 音色差用对时 /160 | 错配后仍命中原发音 /640 | 转向错误提示 /640 |
+| --- | ---: | ---: | ---: |
+| 强声 0.5 | 155 | 597 | 13 |
+| 强声 1 | 157 | 559 | 24 |
+| 气声谱形 0.5 | 156 | 603 | 11 |
+| 气声谱形 1 | 157 | 594 | 17 |
+
+错配有影响，强声比气声更明显。即使给出错误的谱差，多数样本保留了原录音的发音线索。上述实验只检验发音，不验证歌手身份是否保持。低频保护纹理也有取舍。粗糙 1 若换用固定谱差 `offset_shelf`，独立元音模板从 127 升至 151，同唱法间隔从 3.26 升至 4.55 dB。但与满值强声同开时，八度错从 0 增至 8。保留两种可选权重，不自动切换。
+
+[谱差对照](../experiments/technique_shifts.py)将变化方向投影到五个普通元音差向量的正交补空间。强声的独立元音命中由 127 升至 147，但亮度变化从 +5.52 降至 +0.10 dB。用两个验证歌手、同人同元音且实测 F0 差 ≤50 音分的真实普通与强声元音配对，测谱形 MAE 相比不加唱法的改善也从 0.943 降至 0.044 dB。因此不采用这种投影。半强度改善 0.821 dB，气声谱形半强度改善 0.512 dB，均保留为手动控制。原型优先从中等强度开始。
+
+~~~powershell
+$panel = @("--vowels","outputs/v2/anchor/ksnm.json","--checkpoint",$codec,"--singer-prior","outputs/study/chosen/singer.pt")
+python experiments/technique_shifts.py @panel --data outputs/study/dev.json --out outputs/check/shifts.json
+python experiments/technique_conflicts.py @panel --out outputs/check/conflict.json
+python experiments/technique_probe.py @panel --rough-model outputs/rough/dev/offset_shelf.json --out outputs/check/offset.json
+~~~

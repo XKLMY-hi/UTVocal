@@ -23,7 +23,8 @@ def variants():
     for key in techniques.NAMES:
         for x in (.5, 1.):
             settings[f"{key}/{x:g}"] = {key:x}
-    return dict(settings, combined=dict(rough=1., belt=1.), soft=dict(breathy=.5, rough=.5))
+    return dict(settings, combined=dict(rough=1., belt=1.), medium=dict(rough=.5, belt=.5),
+                soft=dict(breathy=.5, rough=.5))
 
 
 def summary(rows):
@@ -45,6 +46,10 @@ def summary(rows):
                         over_one=sum(x["peak"] > 1 for x in values),
                         vowel=int(hit.sum()), gained=int((~neutral & hit).sum()),
                         lost=int((neutral & ~hit).sum()), delta=effects)
+        if "same_style" in rows[0]:
+            out[key].update(cv_neutral=sum(x["neutral_style"][key]["hit"] for x in rows),
+                            matched=sum(x["same_style"][key]["hit"] for x in rows),
+                            matched_margin=float(np.median([x["same_style"][key]["margin_db"] for x in rows])))
     return out
 
 
@@ -67,7 +72,8 @@ if __name__ == "__main__":
     rows = score_units(renderer, panel, technique_cases=variants(), technique_models=models)
     hashes = {k:sha256(v) for k, v in vars(args).items() if isinstance(v, Path) and k not in ("bank", "out")}
     record = dict(inputs=hashes, device=args.device, torch=str(torch.__version__), curves=variants(),
-                  max_rough=techniques.ROUGH_DEPTH, total=len(rows), summary=summary(rows), cases=rows)
+                  panel=panel["panel"], max_rough=techniques.ROUGH_DEPTH, total=len(rows),
+                  script=sha256(Path(__file__)), summary=summary(rows), cases=rows)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x", encoding="utf8") as f:
         json.dump(record, f, ensure_ascii=False, indent=2, allow_nan=False)
