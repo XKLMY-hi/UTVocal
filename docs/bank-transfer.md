@@ -64,3 +64,22 @@ foreach ($panel in "ksnm","thr","gzbp") {
     python experiments/bank_transfer.py --tyc data/tyc --cv data/eval-chiaki/ChiakiCV_tandoku --panel $panel @models @acoustic --checkpoint $codec --render population additive4 warp4 additive5 warp5 --shifts -1200 0 1200 --out "outputs/performance/transfer-$panel.json"
 }
 ~~~
+
+## 把真人歌声上学到的系数用于角色声库
+
+`profile` 增加可选的 `--method scalar --singer-prior outputs/singer/chosen/singer.pt`，对实测和先验之间的偏移使用[学习的系数表](singer-prior.md)。保存后无需再传这份模型。原有两种方法分别为 `--method warp`（默认）和 `--method additive`。同样是四个 80 ms 的参考，下面的试验轮流让目标元音缺失，[同谱实唱](parallel-songs.md)则固定缺 /o/。两项试验的材料和评分参照不同。
+
+| 校准 | 开发 180 原调命中 | 复核 315 降八度 / 原调 / 升八度 | 原调 MAE dB | 原调风格 /105 | 换来源波动 dB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 四参考，缩减 | 37 | 64 / 66 / 40 | 8.53 | 39 | 1.67 |
+| 四参考，伸缩 | 149 | 264 / 260 / 197 | 5.16 | 42 | 2.57 |
+| 五参考，缩减 | 105 | 210 / 206 / 149 | 5.79 | 37 | 2.18 |
+| 五参考，伸缩 | 166 | 286 / 283 / 235 | 4.71 | 45 | 4.04 |
+
+后四列均为复核。所有移调条件共 47,520 个音高窗，均命中 ±50 音分。缩减法降低了来源音阶的影响，也大幅削弱了这种声库所需的谱形变化，四个参考下几乎退到五选一的机会水平。只追求更小的跨音阶方差会掩盖音色塌缩。维持原默认，不能用这张系数表统一替代频率伸缩。
+
+~~~powershell
+foreach ($panel in "ksnm","thr","gzbp") {
+    python experiments/bank_transfer.py --tyc data/tyc --cv data/eval-chiaki/ChiakiCV_tandoku --panel $panel @models @acoustic --checkpoint $codec --render warp4 warp5 scalar4 scalar5 --singer-prior outputs/singer/chosen/singer.pt --shifts -1200 0 1200 --out "outputs/performance/scalar-$panel.json"
+}
+~~~
