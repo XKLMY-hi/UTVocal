@@ -51,6 +51,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [多音阶个人谱形](docs/register-response.md)检查同一声库随音符变化的音色。部分歌手的高音更准，低音会退步，暂未设为默认。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
 - [试验唱法曲线与完整计时](docs/techniques.md)支持强声、气声谱形和粗糙纹理。另见[真实发声、紧张度与低频保护测试](docs/voice-quality.md)。
+- [同音高的真人发声对照](docs/phonation.md)检查张力和声带紧张度各自改变什么，以及只靠两个谐波判断挤压感的局限。
 - [从真人强弱唱学习力度造成的谱形改变](docs/effort.md)在五位测试歌手上降低了目标谱差。对日语声库表情层的改善很小，需选用 `--effort-model`。
 - [时间轴测试](experiments/utvtu_timeline.py)检查变速、前导时间、音高单位和 48 kHz 到 44.1 kHz 的转换。测试独立运行，不启动 UTvTU。
 - [编解码测试](experiments/test_phase0.py)检查声学分析、神经网络梯度、数据完整性和重复评估。
