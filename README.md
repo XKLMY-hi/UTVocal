@@ -31,7 +31,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 ~~~
 
 - [离线测试](tests)覆盖 UST 时间轴、CV/VCV 选样、特征缓存、手改音高、编解码、数据集隔离和训练断点续跑。
-- [日语起音与韵腹预测](docs/articulation.md)从谱面导出两组参考时间，供声学模型验证。
+- [日语起音与韵腹预测](docs/articulation.md)从谱面导出两组参考时间。[两位歌手的联合时序](docs/joint-timing.md)修正异常的 /p/ 时长，并在 101 份外部演唱上复核合成结果。
 - [22 人独立研究评估](docs/kodoku.md)分开检查谱面与实唱的调性差异、自动音高、时序及跨歌曲的音色校准。
 - [纯乐谱生成](docs/score-acoustic.md)从日语谱面预测声学轨迹，可导入[孤立元音](docs/bank-transfer.md)补全没有录制的 CV。当前只对韵腹做个人音色校正。
 - [两位歌手的同谱复核](docs/parallel-songs.md)分别检查自动音高、时序和短参考校准的迁移效果。
