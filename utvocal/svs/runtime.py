@@ -15,7 +15,7 @@ from ..joint import acoustics as ja, phrasing, render, sequence, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
 from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu
-from . import nuance, storage, syllables
+from . import ending, nuance, storage, syllables
 
 
 class RelativePitch:
@@ -47,6 +47,7 @@ class Engine:
         self.accent = pair.accent
         self.attacks = pair.attacks.to(self.device) if pair.attacks is not None else None
         self.motion = pair.motion.to(self.device) if pair.motion is not None else None
+        self.release = pair.ending.to(self.device) if pair.ending is not None else None
         if pair.performance is not None:
             performer = mu.Performer(pair.performance,self.device)
             self.performance = ip.Interpretation(performer,self.tuner,pair.amounts,
@@ -93,6 +94,8 @@ class Engine:
                 state[nuance.CONTROL] = nuance.driver(curve,center).tolist()
             if self.accent is not None:
                 state["syllable_db"] = self.accent.predict(items,marks).tolist()
+            if self.release is not None:
+                state[ending.CONTROL] = ending.proposal(self.release,self.metadata["ending"],items,marks)
             if self.breath is not None and breath_path is None:
                 identifier = self.metadata["performance"]["breathing"]["sha256"]
                 state["breaths"] = ip.suggestions(self.breath,items,marks,identifier)
@@ -147,6 +150,10 @@ class Engine:
             p = nuance.apply(self.motion,self.metadata["nuance"],p,items,marks,lead,driver,seed)
         elif nuance.CONTROL in state:
             raise ValueError("No sub-note modulation model in this export")
+        if self.release is not None:
+            p = ending.apply(state,p,items,marks,lead)
+        elif ending.CONTROL in state:
+            raise ValueError("No phrase release prediction in this export")
         spans,nuclei = perf.segments(items,marks)
         return perf.Prediction(key,plan,p,spans,nuclei)
 

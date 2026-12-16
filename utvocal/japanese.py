@@ -17,6 +17,7 @@ for stem,kana in zip("ky gy sh j ch ny hy by py my ry".split(),"きぎしじち�
     for v,suffix in zip("auo","ゃゅょ",strict=True):
         KANA[stem+v] = kana+suffix
 KANA.update(fa="ふぁ",fi="ふぃ",fe="ふぇ",fo="ふぉ",ti="てぃ",di="でぃ",tu="とぅ",du="どぅ",
+            tyu="てゅ",she="しぇ",che="ちぇ",je="じぇ",
             wi="うぃ",we="うぇ",ye="いぇ",tsa="つぁ",tsi="つぃ",tse="つぇ",tso="つぉ")
 
 

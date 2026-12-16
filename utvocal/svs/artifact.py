@@ -9,7 +9,7 @@ from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
 from . import accent, balance, config, diction, expressive, interpretation as ip, nuance
-from . import response, storage, syllables, training
+from . import ending, response, storage, syllables, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -24,7 +24,8 @@ ARTICULATED = "utvocal.svs.inference.v4"
 CONNECTED = "utvocal.svs.inference.v5"
 MODULATED = "utvocal.svs.inference.v6"
 CALIBRATED = "utvocal.svs.inference.v7"
-FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED,CONNECTED,MODULATED,CALIBRATED)
+RESOLVED = "utvocal.svs.inference.v8"
+FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED,CONNECTED,MODULATED,CALIBRATED,RESOLVED)
 
 
 def read_best(folder,stage):
@@ -60,6 +61,7 @@ class Pair:
     accent: object = None
     attacks: object = None
     motion: object = None
+    ending: object = None
 
 
 def checked(state,field,meta):
@@ -87,6 +89,9 @@ def checked(state,field,meta):
             raise ValueError("The calibrated time response requires a modulation flow")
         expected.add("response")
         expected_format = CALIBRATED
+    if "ending" in meta:
+        expected.add("ending")
+        expected_format = RESOLVED
     if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
             or ("cadence" in meta and (not extended or meta["cadence"] not in ip.CADENCES[1:]))
@@ -128,17 +133,19 @@ def checked(state,field,meta):
     if "response" in meta:
         correction = response.checked(meta["response"],state["response"],meta)
         motion = response.Calibrated(motion,correction).eval()
+    release = ending.checked(meta["ending"],state["ending"],meta) if "ending" in meta else None
     return Pair(wave,score,field,clock,ja.table_check(state["table"].numpy()),meta,
-                performance,amounts,breath,stress,attacks,motion)
+                performance,amounts,breath,stress,attacks,motion,release)
 
 
 def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
            accent_model=None,accent_amount=None,expression_law="original",cadence="original",
            diction_model=None,diction_amount=None,syllable_mode="standard",
-           nuance_model=None,nuance_amount=None,nuance_gain=None,nuance_steps=None,response_model=None):
+           nuance_model=None,nuance_amount=None,nuance_gain=None,nuance_steps=None,response_model=None,
+           ending_model=None,ending_level=None,ending_tilt=None):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in
-           (wave,score,performance,diction_model,nuance_model,response_model) if p is not None):
+           (wave,score,performance,diction_model,nuance_model,response_model,ending_model) if p is not None):
         raise ValueError("Use a separate export folder")
     shared,a,vocoder = read_best(wave,"wave")
     other,b,acoustic = read_best(score,"score")
@@ -188,6 +195,12 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
     if response_model is not None:
         state["response"],meta["response"] = response.selected(response_model)
         meta["format"] = CALIBRATED
+    if ending_model is not None:
+        state["ending"],meta["ending"] = ending.selected(ending_model,
+            1. if ending_level is None else ending_level,1. if ending_tilt is None else ending_tilt)
+        meta["format"] = RESOLVED
+    elif ending_level is not None or ending_tilt is not None:
+        raise ValueError("Provide a trained release model to adjust the phrase ending")
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a
