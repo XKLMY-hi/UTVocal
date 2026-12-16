@@ -18,6 +18,12 @@ def add_techniques(cmd):
     cmd.add_argument("--rough-model", type=Path, help="Shelf texture prior for the rough curve")
 
 
+def add_texture(cmd):
+    cmd.add_argument("--texture", choices=("noise", "zero", "balanced", "mean", "gaussian",
+                                           "flow2", "flow4", "flow8"), default="noise")
+    cmd.add_argument("--code-model", type=Path, help="Frozen predictor for mean, gaussian and flow textures")
+
+
 def register(sub, add_peak_argument):
     for name, help_text in zip(COMMANDS, (
         "Calibrate a private vowel profile from isolated Japanese vowels",
@@ -51,7 +57,7 @@ def register(sub, add_peak_argument):
             cmd.add_argument("--profile", type=Path)
             cmd.add_argument("--pitch", type=Path, help="Edited absolute curve from score-plan")
             cmd.add_argument("--expressions", type=Path)
-            cmd.add_argument("--texture", choices=("noise", "zero"), default="noise")
+            add_texture(cmd)
             cmd.add_argument("--checkpoint", type=Path, required=True)
             add_peak_argument(cmd)
             add_grid(cmd)
@@ -125,7 +131,7 @@ def run(args, export_wave):
     import time
     import numpy as np
     import torch
-    from . import bank_timbre, high_grid, loose, performance, registers, techniques, voicebank, vowel_profile
+    from . import bank_timbre, code_texture, high_grid, loose, performance, registers, techniques, voicebank, vowel_profile
     from .dsp import SR
     from .expression import Expression
     from .runtime_v2 import V2Codec
@@ -176,6 +182,7 @@ def run(args, export_wave):
     if not audio and args.peak_dbfs is not None:
         raise ValueError("Peak protection applies only to WAV exports")
     codec = V2Codec(args.checkpoint, args.device)
+    texture = code_texture.load(codec, args.texture, args.code_model)
     high_grid.configure(codec, args.high_grid)
     profile = registers.load(args.profile) if args.profile else None
     start = time.perf_counter()
@@ -188,7 +195,7 @@ def run(args, export_wave):
     if args.device == "cuda":
         torch.cuda.synchronize(codec.device)
     ready = time.perf_counter()
-    y = performance.synthesize(codec, p, kind=args.texture, expression=expr, techniques=effects)
+    y = performance.synthesize(codec, p, kind=texture, expression=expr, techniques=effects)
     elapsed = time.perf_counter()-ready
     if audio:
         export_wave(dst, y, args.peak_dbfs)
@@ -196,6 +203,7 @@ def run(args, export_wave):
         info = dict(score=p.score_sha256, models=voice.models, checkpoint=codec.checkpoint,
                     profile=sha256(args.profile) if args.profile else None,
                     pitch=sha256(args.pitch) if args.pitch else None, texture=args.texture,
+                    code_model=getattr(texture, "fingerprint", None),
                     expressions=sha256(args.expressions) if args.expressions else None,
                     techniques=sha256(args.techniques) if args.techniques else None,
                     singer_prior=sha256(args.singer_prior) if args.singer_prior else None,

@@ -13,24 +13,9 @@ import torch
 
 from experiments.compare_codec import probes
 from experiments.material_audit import fixtures, recordings, texture
-from utvocal.analysis_v2 import BANDS, LIMITS, PITCH
-from utvocal.dsp import FFT
+from utvocal.analysis_v2 import PITCH
+from utvocal.code_texture import balance
 from utvocal.runtime_v2 import V2Codec
-
-
-def balance(model, residual, params, count=1):
-    # Project the actually synthesized residual back to its target band energies.
-    # Match pre-carrier energy only. Never lock a transposed vowel to source harmonics.
-    onehot = torch.nn.functional.one_hot(model.index, len(LIMITS)-1).to(dtype=torch.float32)
-    mask = model.support(params).square()@onehot/onehot.sum(0)
-    target = torch.exp(params[..., BANDS]*10)*mask*(FFT*3/16)
-    onehot[[0, -1]] *= .5
-    floor = 1e-9+.001*target.mean(1, keepdim=True)
-    for _ in range(count):
-        current = model.spectrum(model.synthesize(residual)).abs().square()@onehot
-        gain = ((target+floor)/(current+floor)).clamp(.25, 4.).pow(.425)
-        residual = residual*gain.index_select(-1, model.index)
-    return residual
 
 
 def signals(archive, ojama):

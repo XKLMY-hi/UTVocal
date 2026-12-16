@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from experiments.check_pitch import track
-from utvocal import high_grid, performance, registers, score_commands, techniques
+from utvocal import code_texture, high_grid, performance, registers, score_commands, techniques
 from utvocal.dsp import HOP, SR
 from utvocal.expression import Expression
 from utvocal.provenance import sha256
@@ -71,6 +71,7 @@ def run(a):
     t0 = perf_counter()
     voice = performance.PairedVoice(a.frame, a.temporal, a.timing, a.tuner, a.device)
     codec = V2Codec(a.checkpoint, a.device)
+    texture = code_texture.load(codec, a.texture, a.code_model)
     high_grid.configure(codec, a.high_grid)
     profile = registers.load(a.profile) if a.profile else None
     score = read_ust(a.score)
@@ -95,7 +96,7 @@ def run(a):
         result = score_commands.with_settings(voice, score, settings)
         if profile is not None:
             result = registers.adapt(profile, voice, result, score)
-        return performance.synthesize(codec, result, kind=a.texture, expression=expr, techniques=cues)
+        return performance.synthesize(codec, result, kind=texture, expression=expr, techniques=cues)
 
     if a.device == "cuda":
         torch.cuda.reset_peak_memory_stats()
@@ -142,7 +143,7 @@ if __name__ == "__main__":
         parser.add_argument("--"+name, type=Path, required=True)
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--expressions", type=Path)
-    parser.add_argument("--texture", choices=("noise", "zero"), default="noise")
+    score_commands.add_texture(parser)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
     parser.add_argument("--runs", type=int, default=30)
     parser.add_argument("--threads", type=int, default=4)

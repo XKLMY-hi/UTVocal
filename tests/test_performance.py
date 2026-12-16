@@ -64,7 +64,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(p.plan.lead, 1920)
         self.assertEqual(p.score_sha256, score_key(self.score))
         self.assertNotEqual(len(p.plan.pitch)%4, 0)
-        for branch in ("zero", "noise"):
+        for branch in ("zero", "noise", "balanced"):
             y = perf.synthesize(self.codec, p, kind=branch)
             self.assertEqual(len(y), 37007+1920)
             self.assertTrue(np.isfinite(y).all())
@@ -73,6 +73,40 @@ class PerformanceTests(unittest.TestCase):
             np.testing.assert_array_equal(y[35000+1920:], 0.)
             np.testing.assert_array_equal(y, perf.synthesize(self.codec, p, kind=branch))
             self.assertLess(abs(np.nanmedian(track(y[:12000]))-220), 1.)
+
+    def test_conditional_codes_are_padded_locally_and_cannot_override_pitch(self):
+        from utvocal import code_texture as ct, latent
+        p = self.pred
+        edit = p.with_pitch(p.plan.pitch+1200)
+        a, b = [torch.tensor(s.controls)[None] for s in (p, edit)]
+        channels = self.codec.model.config.latent//4
+        for family, names in (("gaussian", ("mean", "gaussian")), ("flow", ("flow2", "flow4", "flow8"))):
+            path = self.pitch.with_name(family+".pt")
+            with torch.random.fork_rng(devices=[]):
+                torch.random.default_generator.manual_seed(112)
+                net = latent.Predictor(latent.Config(kind=family, channels=channels, width=16, depth=1))
+            net.save(path, {"codec":self.codec.checkpoint, "dry":False})
+            for name in names:
+                source = ct.load(self.codec, name, path)
+                self.assertEqual(source.fingerprint, sha256(path))
+                with torch.inference_mode():
+                    z = source.spectrum(self.codec, a, 14)
+                    self.assertEqual(z.shape[1], len(p.plan.pitch))
+                    self.assertTrue(torch.equal(z, source.spectrum(self.codec, b, 14)))
+                    with self.assertRaises(ValueError):
+                        source.spectrum(self.codec, a, -1)
+                raw = perf.synthesize(self.codec, p, kind=source)
+                np.testing.assert_array_equal(raw, perf.synthesize(self.codec, p, kind=source))
+                higher = perf.synthesize(self.codec, edit, kind=source)
+                self.assertEqual(len(raw), self.score.samples+p.plan.lead)
+                np.testing.assert_array_equal(higher[12000+1920:18000+1920], 0.)
+                self.assertLess(abs(np.nanmedian(track(higher[:12000]))-440), 1.)
+            other = "flow2" if family == "gaussian" else "gaussian"
+            with self.assertRaisesRegex(ValueError, "matching trained"):
+                ct.load(self.codec, other, path)
+        for kind, file in (("mean", None), ("noise", path), ("flow2", None), ("typo", None)):
+            with self.assertRaises(ValueError):
+                ct.load(self.codec, kind, file)
 
     def test_manual_edit_is_absolute_and_separate(self):
         p = self.pred

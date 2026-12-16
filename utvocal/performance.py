@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import acoustic, analysis_v2 as ac
+from . import acoustic, analysis_v2 as ac, code_texture
 from .articulation import Timing, from_score
 from .dsp import HOP, SR
 from .expression import Expression, Gesture
@@ -140,8 +140,10 @@ class PairedVoice(ScoreVoice):
 
 @torch.inference_mode()
 def residual(codec, p, kind, seed):
-    """Two explicit treatments of the absent local code, without any target audio."""
+    """Generate a residual without target audio or an encoded reference phase."""
     model = codec.model
+    if isinstance(kind, code_texture.Generated):
+        return kind.spectrum(codec, p, seed)
     if kind == "zero":
         # Pad only the missing-code path to an integral number of 20 ms blocks.
         m = p.shape[1]
@@ -149,13 +151,14 @@ def residual(codec, p, kind, seed):
             p = torch.cat((p, p[:, -1:].expand(-1, -m % 4, -1)), 1)
         z = torch.zeros((1, p.shape[1]//4, model.config.latent), dtype=p.dtype, device=p.device)
         return codec.residual(p, z, seed)[:, :m]
-    if kind == "noise":
+    if kind in ("noise", "balanced"):
         rng = torch.Generator(device=p.device).manual_seed(seed)
         white = torch.randn((1, p.shape[1]*HOP), generator=rng, device=p.device)
         # Each real STFT bin has expected squared magnitude 3/8 under white
         # unit-variance excitation with the model's periodic Hann window.
-        return model.spectrum(white)*model.amplitude(p)*model.support(p)*np.sqrt(8/3)
-    raise ValueError("Choose zero or noise for missing acoustic codes")
+        spectrum = model.spectrum(white)*model.amplitude(p)*model.support(p)*np.sqrt(8/3)
+        return code_texture.balance(model, spectrum, p) if kind == "balanced" else spectrum
+    raise ValueError("Expected a residual control or a loaded predictor")
 
 
 @torch.inference_mode()
