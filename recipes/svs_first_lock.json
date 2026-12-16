@@ -1,0 +1,112 @@
+{
+  "format": "utvocal.svs.lock.v1",
+  "created_utc": "2026-12-16T15:18:58+00:00",
+  "code": "6de46dbb2aae675cca26b649fec786c796b3c8e8",
+  "model": "utvocal.svs.inference.v7",
+  "sha256": {
+    "field.json": "c0137dd744bd7d492d2e8deeb1c34c8df4821b1de1cd6f402f16f92d054b6666",
+    "model.json": "4780070c5a7a8c264b6ae7a6890917ef99d66fad15c85ff041eb2002cd1c1e7b",
+    "networks.pt": "b462c2ce46f7a0ba4ca2ddc6f5ba82b74a86d12537bafb8d5f6bec48ec76c758"
+  },
+  "training_manifest": "adbf9cfdff0da1de4fd5fc2534f2fcf5f767dc37ad93e62198a376d04af443f4",
+  "partition": "80ccaccc2e9f32a1252820fcff87b0ed3d8d06f3a576548be9ce4acafdd3e2ad",
+  "seed": 421,
+  "wave": {
+    "trained": 10000,
+    "selected": 10000,
+    "validation": 0.5010913282632827,
+    "code": "7fd24aaf594f134c904acf2c957e6839cd796d641be2a171548c2ff2612c1e62"
+  },
+  "score": {
+    "trained": 18000,
+    "selected": 2000,
+    "validation": 0.7813522486158778,
+    "code": "dca6f857fb59feb76015c0e8e2ec8cde3447f4172ce9d9403ff5263bf7aef25e"
+  },
+  "performance": {
+    "step": 1300,
+    "structure": {
+      "width": 64,
+      "depth": 4,
+      "context": true,
+      "dropout": 0.22
+    },
+    "amounts": {
+      "center": 0.75,
+      "sustain": 1.0,
+      "dynamics": 0.0
+    },
+    "sha256": "0afea2592b5f9ff3fddd8078f90629629aaa557bc69a50560ad88ca5df5a2a39"
+  },
+  "accent": {
+    "selected": "absolute-60",
+    "amount": 1.0,
+    "sha256": "da42dd55ac9f8bd5e378a93c3577ca4642c61a15775476d2e0014d3c74d78401"
+  },
+  "breath": {
+    "automatic": false,
+    "sha256": "08031151931af5b8283e77b352b204144f76128e9d30edb90833f383586643a7"
+  },
+  "diction": {
+    "step": 1600,
+    "structure": {
+      "width": 128,
+      "depth": 3,
+      "register": true
+    },
+    "amount": 1.0,
+    "sha256": "9d458d02c2aaea60609fba654e92300237dd6b338dc4c71946f03e370059c00a"
+  },
+  "nuance": {
+    "step": 1000,
+    "structure": {
+      "width": 128,
+      "depth": 6,
+      "coupled": true,
+      "colored": true
+    },
+    "amount": 1.0,
+    "gain": "joint",
+    "steps": 5,
+    "sha256": "313f29d117424cc0939abf62e40c18805d55619e57bb1b4029caef40961058bd"
+  },
+  "response": {
+    "step": 600,
+    "structure": {
+      "conditional": false,
+      "phase": true
+    },
+    "objective": "wave",
+    "sha256": "3c7277b8b49478048cc935a00ea752968c8aab6793765aececa8293de94257ac"
+  },
+  "rendering": {
+    "cadence": "release",
+    "syllables": "timing",
+    "band_balance": "partial",
+    "expression_law": "balanced"
+  },
+  "validation": {
+    "dyn-valid.json": "3fb48bbd2b007b8e4077a4d2563890ec67de00242f8249144ff9d9cfd4b571a7",
+    "diction-valid.json": "40e31b14c3ee30544e2d0131e8f0b1e7d073171bb5ff25cfdff936ab061c14ee",
+    "filter10-svs-model-valid.json": "6eb9ef02565da197468f4d9614f5a2c5fcfa7f576450eb4a236a699681a9ed14"
+  },
+  "held_out": {
+    "nit_pjs_scores": 21,
+    "reference_audio_at_inference": false,
+    "controls": [
+      "utau_rule",
+      "classic_pitch",
+      "classic_pitch_accent"
+    ],
+    "neural": "svs"
+  },
+  "later_wave_snapshots": "secondary validation only",
+  "protocol": {
+    "experiments/svs_score_audio.py": "b7ae43db5b026612d2a1fdb7a023710719036bd64af49a2b51a34c2a1a9fc681",
+    "experiments/svs_exchange.py": "0f8d4da87ed46743f76852648d881cbcac3af42304eb69db96d770b770252e3d",
+    "experiments/compare_svs_songs.py": "5985c17f2a241f70dc56c0a023fbde4f3a726080bd18d9d851e52fb7a2145a99",
+    "experiments/svs_dynamics.py": "4896dbc30bd343a58df921180538973fee25d9fff0380a5ebffc33fb4df10164",
+    "experiments/vocal_phrases.py": "1b8a0f4d9ab1200f934b3b79ef64b10ee7a4836c7433a59b7cc5e6445e753b11",
+    "utvocal/svs/runtime.py": "c74b514b09d6af43a0029f4eb4c4ed1ad491897df6dfecc4a093c368fefb9fcc"
+  }
+}
