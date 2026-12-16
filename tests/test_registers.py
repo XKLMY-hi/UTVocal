@@ -33,6 +33,22 @@ def prepared(midi=66):
 
 
 class RegisterTests(unittest.TestCase):
+    def test_held_out_register_and_vowel_are_both_masked(self):
+        from experiments.register_holdout_score import split
+        p, q = fixture().profiles
+        layers = {(0, 0, "u"):(60., p), (0, 2, "u"):(72., q),
+                  (0, 1, None):(66., dataclasses.replace(q, sources=(("a", "d"*64),)))}
+        result = split(layers, 0, 1, "u", (2, 0))
+        self.assertEqual(result.centers, (60., 72.))
+        with self.assertRaisesRegex(ValueError, "pitch"):
+            split(layers, 0, 1, "u", (0, 1, 2))
+        with self.assertRaisesRegex(ValueError, "pitch"):
+            split(layers, 0, 1, "u", (0, 2, 2))
+        for v, digest in (("u", "f"*64), ("a", "d"*64)):
+            layers[0, 2, "u"] = (72., dataclasses.replace(q, sources=((v, digest),)))
+            with self.assertRaisesRegex(ValueError, "vowel or recording"):
+                split(layers, 0, 1, "u", (0, 2))
+
     def test_bounded_mixture_and_exact_keys(self):
         x = [45, 55, 70]
         t = np.array([1., 45., 49., 55., 67., 70., 90.])
