@@ -129,12 +129,16 @@ def select(report, note, previous):
     raise MissingAlias(f"Missing {lyric!r} at {note.start/SR:.3f}s, tried {names}")
 
 
-def layout(score, report):
+def layout(score, report, *, complete_cv=False):
     """Anchor preutterance at each note. Compress lead-ins before short notes."""
+    resolve = select
+    if complete_cv:
+        from .completion import Completer
+        resolve = Completer()
     rows = []
     previous = None
     for note in score.notes:
-        item = select(report, note, previous)
+        item = resolve(report, note, previous)
         pre = max(0, round(item["preutterance_ms"] * SR/1000))
         lead = pre
         connected = previous is not None and previous.end == note.start

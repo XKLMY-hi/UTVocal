@@ -54,6 +54,7 @@ def add_peak_argument(cmd):
 
 def score_command(args, parser):
     import time
+    from .completion import describe
     from .dsp import SR
     from .score import layout, pitch_plan, read_ust
     from .voicebank import scan
@@ -96,7 +97,9 @@ def score_command(args, parser):
                 raise ValueError("Unpitched materials cannot use a pitch predictor")
         else:
             report = scan(args.bank,args.encoding)
-        units = layout(score,report)
+        units = layout(score, report, complete_cv=args.complete_cv)
+        for message in describe(units):
+            print(message)
         lead = max(0, -units[0].start)
         pitch = (pitch_plan(units, score.samples, lead, flat=args.flat) if tuner is None
                  else tuner.predict(units, score.samples, lead))
@@ -119,7 +122,9 @@ def score_command(args, parser):
     if args.mode == "material" and (args.pitch or tuner):
         parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
     renderer = PhraseRenderer(args.bank,codec,args.cache,encoding=args.encoding,sample_index=args.sample_index)
-    phrase = renderer.prepare(score, flat=args.flat, tuner=tuner)
+    phrase = renderer.prepare(score, flat=args.flat, tuner=tuner, complete_cv=args.complete_cv)
+    for message in describe(phrase.units):
+        print(message)
     pitch = curve(args.pitch, None, parser)
     expression = None
     if args.expressions:
@@ -171,6 +176,8 @@ def main(argv=None):
         cmd.add_argument("destination", type=Path)
         cmd.add_argument("--encoding", help="Voicebank text encoding")
         cmd.add_argument("--sample-index",type=Path,help="Use an editable loose WAV index instead of oto.ini")
+        cmd.add_argument("--complete-cv", action="store_true",
+                         help="Fill missing Japanese CVs using known attacks and vowels on the same layer")
         cmd.add_argument("--ust-encoding", help="UST text encoding")
         tuning = cmd.add_mutually_exclusive_group()
         tuning.add_argument("--flat", action="store_true", help="Disable rule-based transitions and vibrato")

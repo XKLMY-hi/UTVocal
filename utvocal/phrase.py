@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import upper_pitch
+from . import completion, upper_pitch
 from .dsp import HOP, SR, expand
 from .expression import Expression
 from .harmonics import confidence, features, phase_offsets
@@ -91,16 +91,29 @@ class PhraseRenderer:
         self.files = {}
         self.cache_hits = 0
 
-    def _packet(self, path, start, end):
+    def _fingerprint(self, entry):
+        path = self.bank/entry["wav"]
         if path not in self.files:
+            if not path.resolve().is_relative_to(self.bank):
+                raise ValueError("Source outside the bank")
             self.files[path] = sha256(path)
             if "sample_hashes" in self.report:
                 name = path.relative_to(self.bank).as_posix()
                 if self.files[path]!=self.report["sample_hashes"][name]:
                     del self.files[path]
                     raise ValueError("Sample changed after indexing: "+name)
+        return self.files[path]
+
+    def _packet(self, item):
+        clips = item.get("completion", (item,))
+        signatures = [(self._fingerprint(r), r["start_sample"], r["end_sample"]) for r in clips]
+        if len(signatures) == 2 and signatures[0][0] == signatures[1][0]:
+            raise ValueError("Identical recordings cannot supply independent attack and vowel")
         if self.cache:
-            key = f"{self.codec.cache_tag}:{self.codec.checkpoint}:{self.files[path]}:{start}:{end}"
+            digest, start, end = signatures[0]
+            key = f"{self.codec.cache_tag}:{self.codec.checkpoint}:{digest}:{start}:{end}"
+            if "completion" in item:
+                key += f":{signatures[1]}:{item['splice']}"
             dest = self.cache / (hashlib.sha256(key.encode()).hexdigest()+".npz")
             if dest.exists():
                 packet = self.codec.packet_type.load(dest)
@@ -115,17 +128,23 @@ class PhraseRenderer:
                     raise ValueError("Mismatched upper-band controls in cached packet")
                 self.cache_hits += 1
                 return packet
-        packet = self.codec.encode(load_audio(path, start=start, stop=end, resampler=self.codec.resampler))
+        samples = [load_audio(self.bank/r["wav"], start=r["start_sample"], stop=r["end_sample"],
+                              resampler=self.codec.resampler) for r in clips]
+        signal = samples[0] if len(samples) == 1 else completion.splice(item, *samples)
+        packet = self.codec.encode(signal)
         if self.cache:
             packet.save(dest)
         return packet
 
     @torch.inference_mode()
     def _prepare_source(self, item):
-        key = item["wav"], item["start_sample"], item["end_sample"]
+        if "completion" in item:
+            key = item["splice"], tuple(completion.interval(r) for r in item["completion"])
+        else:
+            key = completion.interval(item)
         if key in self.sources:
             return self.sources[key]
-        packet = self._packet(self.bank/key[0], key[1], key[2])
+        packet = self._packet(item)
         if isinstance(self.codec, V2Codec):
             source = V2Source(packet.samples,*self.codec.prepare(packet),self.codec.upper(packet))
             self.sources[key] = source
@@ -144,10 +163,10 @@ class PhraseRenderer:
         self.sources[key] = source
         return source
 
-    def prepare(self, score: Score, *, flat=False, tuner=None):
+    def prepare(self, score: Score, *, flat=False, tuner=None, complete_cv=False):
         if tuner is not None and (flat or getattr(self.codec, "mode", None)=="material"):
             raise ValueError("The pitch predictor requires pitched notes and a non-flat plan")
-        units = layout(score, self.report)
+        units = layout(score, self.report, complete_cv=complete_cv)
         lead = max(0, -units[0].start)
         sources = tuple(self._prepare_source(unit.entry) for unit in units)
         pitch = (pitch_plan(units, score.samples, lead, flat=flat) if tuner is None
