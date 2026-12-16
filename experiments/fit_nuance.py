@@ -39,6 +39,7 @@ class Sample:
     color: np.ndarray
     guide: np.ndarray
     target: np.ndarray
+    start: int = 0
 
 
 def spans(r):
@@ -106,7 +107,7 @@ def collect(store,role,*,songs_only=False):
                     if not 30<=key<=95 or abs(np.median(pitch)-(key-69)*100.)>300.:
                         continue
                     yield Sample(role,r["domain"],r["voice"],index,nu.tr.VOWELS.index(vowel),
-                                 *observe(z,vowel,key))
+                                 *observe(z,vowel,key),start=int(a+j))
 
 
 class Study:

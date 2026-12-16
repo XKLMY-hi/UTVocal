@@ -8,7 +8,8 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import accent, balance, config, diction, expressive, interpretation as ip, nuance, storage, syllables, training
+from . import accent, balance, config, diction, expressive, interpretation as ip, nuance
+from . import response, storage, syllables, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -22,7 +23,8 @@ SUNG = "utvocal.svs.inference.v3"
 ARTICULATED = "utvocal.svs.inference.v4"
 CONNECTED = "utvocal.svs.inference.v5"
 MODULATED = "utvocal.svs.inference.v6"
-FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED,CONNECTED,MODULATED)
+CALIBRATED = "utvocal.svs.inference.v7"
+FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED,CONNECTED,MODULATED,CALIBRATED)
 
 
 def read_best(folder,stage):
@@ -80,6 +82,11 @@ def checked(state,field,meta):
             raise ValueError("The modulation driver requires the automatic performance preview")
         expected.add("nuance")
         expected_format = MODULATED
+    if "response" in meta:
+        if "nuance" not in meta:
+            raise ValueError("The calibrated time response requires a modulation flow")
+        expected.add("response")
+        expected_format = CALIBRATED
     if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
             or ("cadence" in meta and (not extended or meta["cadence"] not in ip.CADENCES[1:]))
@@ -118,6 +125,9 @@ def checked(state,field,meta):
         stress = accent.checked(meta["accent"],meta,clock)
     attacks = diction.checked(meta["diction"],state["diction"],meta) if "diction" in meta else None
     motion = nuance.checked(meta["nuance"],state["nuance"],meta) if "nuance" in meta else None
+    if "response" in meta:
+        correction = response.checked(meta["response"],state["response"],meta)
+        motion = response.Calibrated(motion,correction).eval()
     return Pair(wave,score,field,clock,ja.table_check(state["table"].numpy()),meta,
                 performance,amounts,breath,stress,attacks,motion)
 
@@ -125,10 +135,10 @@ def checked(state,field,meta):
 def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
            accent_model=None,accent_amount=None,expression_law="original",cadence="original",
            diction_model=None,diction_amount=None,syllable_mode="standard",
-           nuance_model=None,nuance_amount=None,nuance_gain=None,nuance_steps=None):
+           nuance_model=None,nuance_amount=None,nuance_gain=None,nuance_steps=None,response_model=None):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in
-           (wave,score,performance,diction_model,nuance_model) if p is not None):
+           (wave,score,performance,diction_model,nuance_model,response_model) if p is not None):
         raise ValueError("Use a separate export folder")
     shared,a,vocoder = read_best(wave,"wave")
     other,b,acoustic = read_best(score,"score")
@@ -175,6 +185,9 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
         meta["format"] = MODULATED
     elif any(v is not None for v in (nuance_amount,nuance_gain,nuance_steps)):
         raise ValueError("Supply the validated modulation model for its controls")
+    if response_model is not None:
+        state["response"],meta["response"] = response.selected(response_model)
+        meta["format"] = CALIBRATED
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a

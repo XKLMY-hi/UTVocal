@@ -55,6 +55,7 @@ def parser():
     save.add_argument("--nuance-amount",type=float,help="Sub-note motion strength in (0,1.5]")
     save.add_argument("--nuance-gain",choices=nuance.GAINS,help="Apply motion to level, spectral shape or both")
     save.add_argument("--nuance-steps",type=int,help="Flow integration steps (default 5)")
+    save.add_argument("--response-model",type=Path,help="Calibrated temporal filters for the selected flow")
     save.add_argument("--expression-law",choices=("original","balanced"),default="original",
                       help="Balance pressure over the lowest pair of harmonics and shape breath noise")
     save.add_argument("--cadence",choices=interpretation.CADENCES,default="original",
@@ -144,7 +145,7 @@ def main(argv=None):
                                   accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence,
                                   diction_model=a.diction_model,diction_amount=a.diction_amount,syllable_mode=a.syllables,
                                   nuance_model=a.nuance_model,nuance_amount=a.nuance_amount,
-                                  nuance_gain=a.nuance_gain,nuance_steps=a.nuance_steps)
+                                  nuance_gain=a.nuance_gain,nuance_steps=a.nuance_steps,response_model=a.response_model)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)

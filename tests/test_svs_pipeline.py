@@ -210,6 +210,30 @@ class Pipeline(unittest.TestCase):
         artifact.export(self.out/"wave",self.out/"score",target,**opts,diction_model=attacks,
                         syllable_mode="timing",nuance_model=mod,nuance_amount=.8,nuance_steps=2)
         from utvocal.svs import nuance
+        from experiments import fit_response
+        response = self.root/"response"
+        args = fit_response.parser().parse_args([
+            "--wave",str(self.out/"wave"),"--flow",str(mod),"--out",str(response),"--steps","2",
+            "--batch","3","--solver","2","--interval","1","--panel","3"])
+        corpus = training.load_corpus(self.out/"procedure",checks.recipe("fixture"),controls_only=True)
+        try:
+            with redirect_stdout(io.StringIO()):
+                fit_response.run(args,corpus)
+        finally:
+            corpus.features._mmap.close()
+        path2 = self.root/"calibrated"
+        with self.assertRaises(ValueError):
+            artifact.export(self.out/"wave",self.out/"score",path2,**opts,nuance_model=mod,
+                            response_model=response,band_balance="partial",nuance_steps=4)
+        artifact.export(self.out/"wave",self.out/"score",path2,**opts,nuance_model=mod,
+                        response_model=response,band_balance="partial",nuance_steps=2)
+        calibrated = Engine(path2)
+        self.assertEqual(calibrated.metadata["format"],artifact.CALIBRATED)
+        edited = calibrated.preview(self.sheet)
+        u = calibrated.prepare(self.sheet,edited)
+        v = calibrated.prepare(self.sheet,dict(edited,cents_from_A4=(u.plan.pitch-100.).tolist()))
+        np.testing.assert_array_equal(u.controls[:,keep],v.controls[:,keep])
+        self.assertTrue(np.isfinite(calibrated.synthesize(v)).all())
         (mod/nuance.NAME).unlink()
         modulated = Engine(target)
         self.assertEqual(modulated.metadata["format"],artifact.MODULATED)
