@@ -80,6 +80,24 @@ class SingingTests(unittest.TestCase):
         self.assertEqual(r["silent"]["pitch_am"]["sung"],0.)
         self.assertEqual(dynamics.reduce([r,r])["human"]["env40"]["n"],2)
 
+    def test_transition_study_preserves_rests_and_relative_key(self):
+        from utvocal.svs import glide
+        from experiments import svs_glides
+        units = am.units(self.items)
+        positions,_,diff,_,x = glide.events(units)
+        np.testing.assert_array_equal(positions,[SR])
+        np.testing.assert_array_equal(diff,[500.])
+        net = glide.Glide(glide.Structure()).eval()
+        base = score.pitch_plan(units,self.s.samples,0,vibrato=False)
+        out,_ = svs_glides.glissando(net,.7,units,0,base,base,base)
+        higher = am.units(tuple(replace(v,midi=v.midi+5) for v in self.items))
+        np.testing.assert_array_equal(glide.events(higher)[-1],x)
+        np.testing.assert_allclose(glide.predict(net,higher,0,base+500.,.7),out+500.,atol=1.e-4)
+        t = (np.arange(len(base))+.5)*HOP
+        mask = abs(t-SR)>glide.SPAN*SR
+        np.testing.assert_array_equal(base[mask],out[mask])
+        np.testing.assert_array_equal(glide.predict(net,units[:1],0,base,1.),base)
+
     def test_exact_clock_and_leap(self):
         parts = list(bench.sections(self.s))
         self.assertEqual([len(s.notes) for _,s in parts],[2,1])
