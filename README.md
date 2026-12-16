@@ -41,6 +41,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [连唱的个人音色](docs/connected-singing.md)在 21 位外部歌手上比较五段参考和更多参考。见[联合模型的导入、预推理与完整计时](docs/joint-render.md)及[高音区稀疏谐波对照](docs/partial-omission.md)。
 
 - [真实声库的 495 个 CV](docs/joint-bank.md)揭示了缺元音失败的原因之一。可在导入时[选择频谱校准](docs/spectral-calibration.md)，并按乐句使用[日语连音音高预测](docs/joint-pitch.md)。
+- 只有 CV 也能[从韵腹创建音色](docs/nucleus-support.md)。独立元音和 CV 分开估算后取平均，在隐藏整组辅音的原调测试中，元音命中从 456 提升到 478/495。实唱和高音仍存在退步。
 - [日语辅音诊断](docs/initials.md)比较原录音、原版 UTAU、神经重合成和只给元音的谱面生成。分类器换到真实声库后有明显偏差。
 - [同一配音者的声库和两段实唱](docs/paired-voice.md)验证全局与局部音色参数，并逐个替换元音做反查。另见[21 位歌手的完整波形](docs/held-audio.md)和[按孤立元音估计起音](docs/relative-pitch.md)。
 - [同一转写、同一音高下与原版 UTAU 比较](docs/paired-original.md)，在这位配音者的实唱中，神经重合成与纯生成的平均元音谱差较小，[短时变化](docs/paired-motion.md)仍弱于原版。

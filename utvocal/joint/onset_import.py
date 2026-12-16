@@ -10,7 +10,7 @@ def collect(bank,report,*,note=None,suffix="",vowels="aiueo"):
     from .. import japanese, resampling, voicebank
     from ..dsp import SR
     from ..inference import load_audio
-    from . import onsets
+    from . import cv_source, onsets
     if (report.get("material") or (note and suffix) or not vowels or not set(vowels)<=set("aiueo")
             or len(set(vowels))!=len(vowels)):
         raise ValueError("Use one pitched CV layer with unique supported vowels")
@@ -33,6 +33,7 @@ def collect(bank,report,*,note=None,suffix="",vowels="aiueo"):
         else:
             skipped["absent"]+=1
     sources = Counter(r[2] for r in planned)
+    sources.update(cv_source.isolated_sources(bank,report,[suffix],vowels=vowels,note=note))
     result = []
     for initial,v,digest,path,e in planned:
         if sources[digest]>1:

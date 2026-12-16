@@ -30,6 +30,9 @@ def propose(parser, *, multiple=False):
 def register(commands):
     commands["joint-profile"].add_argument(
         "--atlas", type=Path, help="Test spectral scaling on reference vowels before importing the voice")
+    commands["joint-profile"].add_argument(
+        "--cv-pool", choices=("syllables","both","balanced"),
+        help="Also allow stable nuclei of independent Japanese CVs with --atlas")
     plan = commands["score-plan"]
     propose(plan)
     commands["score-render"].add_argument("--bound-energy", action="store_true",
@@ -96,6 +99,10 @@ def run(a):
             raise ValueError("--bound-energy requires --joint-model and the standard harmonic grid")
         a.high_grid = "limit"
         return False
+    if a.action == "joint-profile" and getattr(a,"cv_pool",None):
+        from . import nuclei
+        nuclei.run(a)
+        return True
     if a.action == "joint-profile" and a.atlas:
         if a.destination.suffix.lower() != ".json":
             raise ValueError("Write private profiles as JSON")
