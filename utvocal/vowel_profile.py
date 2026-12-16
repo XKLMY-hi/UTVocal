@@ -103,6 +103,23 @@ def _fingerprint(x):
     return isinstance(x, str) and bool(re.fullmatch("[0-9a-f]{64}", x))
 
 
+def apply_shape(prediction, before, target):
+    """Apply one correction after combining any register-specific estimates."""
+    plan = prediction.plan
+    out = prediction.controls.copy()
+    if target.shape != before.shape or before.shape != out[:, ac.ENV].shape or not np.isfinite(target).all():
+        raise ValueError("Expected an envelope for every score frame")
+    # Smooth corrections across note changes over 35 ms. No temporal
+    # filtering of pitch, total gain or any of the noise controls.
+    delta = (target-before)*(plan.on & ~plan.consonant)[:, None]
+    windows = np.lib.stride_tricks.sliding_window_view(np.pad(delta, ((3, 3), (0, 0))), 7, axis=0)
+    smooth = windows @ (np.array([1., 2., 3., 4., 3., 2., 1.])/16.)
+    selected = plan.on & (out[:, ac.ACTIVE] > .5)
+    env = (before+smooth)[selected]
+    out[selected, ac.ENV] = np.maximum(env-env.max(axis=-1, keepdims=True), -ac.LOG_SPAN/5)
+    return replace(prediction, controls=out)
+
+
 @dataclass(frozen=True)
 class Profile:
     models: tuple[str, str]
@@ -164,30 +181,27 @@ class Profile:
         """Return a new prediction. The original is reusable for A/B and other voices."""
         if voice.models != self.models:
             raise ValueError("Vowel profile was calibrated against different acoustic priors")
-        plan = prediction.plan
-        out = prediction.controls.copy()
-        before = centered(out[:, ac.ENV])
-        target = self.contrast*warp(before, self.stretch)+self.shifts[plan.vowels]
-        # Smooth corrections across note changes over 35 ms. Unvoiced consonants
-        # keep their measured population prior, as does the rest of the signal.
-        delta = (target-before)*(plan.on & ~plan.consonant)[:, None]
-        windows = np.lib.stride_tricks.sliding_window_view(np.pad(delta, ((3, 3), (0, 0))), 7, axis=0)
-        smooth = windows @ (np.array([1., 2., 3., 4., 3., 2., 1.])/16.)
-        selected = plan.on & (out[:, ac.ACTIVE] > .5)
-        env = (before+smooth)[selected]
-        out[selected, ac.ENV] = np.maximum(env-env.max(axis=-1, keepdims=True), -ac.LOG_SPAN/5)
-        return replace(prediction, controls=out)
+        before = centered(prediction.controls[:, ac.ENV])
+        return apply_shape(prediction, before, self.shape(before, prediction.plan.vowels))
+
+    def shape(self, before, vowels):
+        return self.contrast*warp(before, self.stretch)+self.shifts[vowels]
+
+    def state(self):
+        return dict(format=FORMAT, models=self.models, sources=self.sources, stretch=self.stretch,
+                    contrast=self.contrast, shifts=self.shifts.tolist())
 
     def save(self, path: Path):
-        state = dict(format=FORMAT, models=self.models, sources=self.sources, stretch=self.stretch,
-                     contrast=self.contrast, shifts=self.shifts.tolist())
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("x", encoding="utf8") as f:
-            json.dump(state, f, allow_nan=False)
+            json.dump(self.state(), f, allow_nan=False)
 
     @classmethod
     def load(cls, path: Path):
-        state = json.loads(path.read_text(encoding="utf8"))
+        return cls.from_state(json.loads(path.read_text(encoding="utf8")))
+
+    @classmethod
+    def from_state(cls, state):
         try:
             if state["format"] != FORMAT:
                 raise ValueError("Unsupported vowel profile format")

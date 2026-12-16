@@ -13,7 +13,7 @@ import numpy as np
 import torch
 
 from experiments.check_pitch import track
-from utvocal import high_grid, performance, score_commands, techniques, vowel_profile
+from utvocal import high_grid, performance, registers, score_commands, techniques
 from utvocal.dsp import HOP, SR
 from utvocal.expression import Expression
 from utvocal.provenance import sha256
@@ -72,7 +72,7 @@ def run(a):
     voice = performance.PairedVoice(a.frame, a.temporal, a.timing, a.tuner, a.device)
     codec = V2Codec(a.checkpoint, a.device)
     high_grid.configure(codec, a.high_grid)
-    profile = vowel_profile.Profile.load(a.profile) if a.profile else None
+    profile = registers.load(a.profile) if a.profile else None
     score = read_ust(a.score)
 
     def precompute():
@@ -94,7 +94,7 @@ def run(a):
         # voice adaptation and PCM every time. No finished-frame or audio cache.
         result = score_commands.with_settings(voice, score, settings)
         if profile is not None:
-            result = profile.apply(voice, result)
+            result = registers.adapt(profile, voice, result, score)
         return performance.synthesize(codec, result, kind=a.texture, expression=expr, techniques=cues)
 
     if a.device == "cuda":

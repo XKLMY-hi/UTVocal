@@ -32,6 +32,8 @@ def register(sub, add_peak_argument):
             group = cmd.add_mutually_exclusive_group()
             group.add_argument("--note", help="Use prefix.map for this note, for example G4")
             group.add_argument("--suffix", default="", help="Exact layer suffix, for example _G4")
+            group.add_argument("--register-suffix", action="append",
+                               help="Repeat for separate pitched layers of the same voice and style")
             cmd.add_argument("--vowels", default="aiueo", help="Subset of aiueo to use for calibration")
             cmd.add_argument("--method", choices=("warp", "additive", "scalar", "adaptive"), default="warp")
             cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar or adaptive calibration")
@@ -123,7 +125,7 @@ def run(args, export_wave):
     import time
     import numpy as np
     import torch
-    from . import bank_timbre, high_grid, loose, performance, techniques, voicebank, vowel_profile
+    from . import bank_timbre, high_grid, loose, performance, registers, techniques, voicebank, vowel_profile
     from .dsp import SR
     from .expression import Expression
     from .runtime_v2 import V2Codec
@@ -132,15 +134,32 @@ def run(args, export_wave):
     if args.action == "profile":
         report = (loose.read(args.bank, args.sample_index) if args.sample_index
                   else voicebank.scan(args.bank, args.encoding))
-        refs, skipped = bank_timbre.collect(args.bank, report, note=args.note, suffix=args.suffix,
-                                            vowels=args.vowels)
-        if not refs:
-            raise ValueError(f"No independent stable vowels, details {skipped}")
         from .singer_prior import SingerPrior
         if (args.method in ("scalar", "adaptive")) != (args.singer_prior is not None):
             raise ValueError("Use --singer-prior only and always with --method scalar or adaptive")
         prior = SingerPrior.load(args.singer_prior)[0] if args.singer_prior else None
         method = args.method
+        if args.register_suffix:
+            keys = args.register_suffix
+            if len(keys) < 2 or len(set(keys)) != len(keys):
+                raise ValueError("Specify two or more distinct --register-suffix values")
+            groups = []
+            for suffix in keys:
+                refs, skipped = bank_timbre.collect(args.bank, report, suffix=suffix, vowels=args.vowels)
+                if not refs:
+                    raise ValueError(f"No stable vowels for {suffix!r}, details {skipped}")
+                print(suffix, "measured MIDI", [round(v.midi, 2) for v in refs],
+                      "vowels", "".join(v.vowel for v in refs), "skipped", skipped)
+                groups.append(refs)
+            layers = registers.Registers.fit(voice, groups, method=method, prior=prior)
+            layers.save(dst)
+            print("Private registers", layers.centers, "method", method,
+                  "prior", sha256(args.singer_prior) if args.singer_prior else None)
+            return
+        refs, skipped = bank_timbre.collect(args.bank, report, note=args.note, suffix=args.suffix,
+                                            vowels=args.vowels)
+        if not refs:
+            raise ValueError(f"No independent stable vowels, details {skipped}")
         if method == "adaptive":
             base = np.stack([vowel_profile.prototype(voice, v.midi, v.vowel) for v in refs])
             method, errors = vowel_profile.choose_method(refs, base, prior)
@@ -158,12 +177,12 @@ def run(args, export_wave):
         raise ValueError("Peak protection applies only to WAV exports")
     codec = V2Codec(args.checkpoint, args.device)
     high_grid.configure(codec, args.high_grid)
-    profile = vowel_profile.Profile.load(args.profile) if args.profile else None
+    profile = registers.load(args.profile) if args.profile else None
     start = time.perf_counter()
     p = (voice.prepare(score) if args.pitch is None
          else with_settings(voice, score, json.loads(args.pitch.read_text(encoding="utf-8-sig"))))
     if profile is not None:
-        p = profile.apply(voice, p)
+        p = registers.adapt(profile, voice, p, score)
     expr = Expression.load(args.expressions, score, p.plan.lead) if args.expressions else None
     effects = techniques.from_args(args, score, p.plan.lead)
     if args.device == "cuda":
