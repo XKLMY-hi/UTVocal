@@ -162,7 +162,7 @@ def residual(codec, p, kind, seed):
 
 
 @torch.inference_mode()
-def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421, techniques=None):
+def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421, techniques=None, upper=None):
     if not isinstance(codec, V2Codec) or codec.mode != "auto" or codec.analysis != ac.REFINED:
         raise ValueError("This acoustic model requires a pitched V2.1 decoder")
     p = torch.as_tensor(prediction.controls, dtype=torch.float32, device=codec.device)[None]
@@ -180,6 +180,10 @@ def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421, te
         cue = techniques.for_plan(prediction, p)
         p = cue.condition(p)
     texture = residual(codec, p, kind, seed)
+    if upper is not None:
+        if not isinstance(upper, code_texture.Upper):
+            raise ValueError("Expected an upper-band predictor")
+        texture = upper.apply(codec, p, texture, f0)
     gesture = prediction.gesture(expression, codec.device)
     waveform = codec.render(texture, p, f0, None, None, seed, gesture=gesture)
     if cue is not None:

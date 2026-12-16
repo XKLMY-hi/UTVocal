@@ -74,6 +74,26 @@ class PerformanceTests(unittest.TestCase):
             np.testing.assert_array_equal(y, perf.synthesize(self.codec, p, kind=branch))
             self.assertLess(abs(np.nanmedian(track(y[:12000]))-220), 1.)
 
+    def test_upper_estimator_follows_pitch_edits_and_respects_rests(self):
+        from utvocal import code_texture, upper_prior
+        path = self.pitch.with_name("upper.pt")
+        model = upper_prior.Prior(upper_prior.Config(width=16, depth=1))
+        proof = dict(codec=self.codec.checkpoint, model=sha256(Path(upper_prior.__file__)))
+        model.save(path, dict(**proof, dry=False))
+        model.save(path.with_suffix(".dry"), dict(**proof, dry=True))
+        with self.assertRaises(ValueError):
+            code_texture.Upper.load(self.codec, path.with_suffix(".dry"))
+        upper = code_texture.Upper.load(self.codec, path)
+        y = perf.synthesize(self.codec, self.pred, upper=upper)
+        self.assertGreater(np.linalg.norm(y-perf.synthesize(self.codec, self.pred)), 1.e-5)
+        np.testing.assert_array_equal(y, perf.synthesize(self.codec, self.pred, upper=upper))
+        alt = self.pred.with_pitch(self.pred.plan.pitch+1200)
+        higher = perf.synthesize(self.codec, alt, upper=upper)
+        np.testing.assert_array_equal(higher[12000+1920:18000+1920], 0.)
+        self.assertLess(abs(np.nanmedian(track(higher[:12000]))-440), 1.)
+        with self.assertRaises(ValueError):
+            perf.synthesize(self.codec, self.pred, upper=dataclasses.replace(upper, codec_hash="bad"))
+
     def test_conditional_codes_are_padded_locally_and_cannot_override_pitch(self):
         from utvocal import code_texture as ct, latent
         p = self.pred

@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 import torch
 
-from experiments import train_latent, train_upper, upper_data
+from experiments import score_power, train_latent, train_upper, upper_data
 from utvocal import analysis_v2 as ac, latent, upper_pitch as up, upper_prior as prior
 from utvocal.dsp import HOP, SR
 from utvocal.v2 import EditableCodec, ModelConfig
@@ -54,6 +54,25 @@ class PowerTests(unittest.TestCase):
         self.assertTrue((y[:6] == 0.).all())
         with self.assertRaises(ValueError):
             upper_data.checked_labels(signal, self.p[0], x+1.)
+
+    def test_harmonic_windows_are_chosen_on_the_recording(self):
+        p = self.p[0].clone().numpy()
+        p[:, ac.STRENGTH] = 1.
+        p[:4, ac.STRENGTH] = 0.
+        t = np.arange(40*HOP)/SR
+        x = np.sin(2*np.pi*20*440*t)
+        keep = score_power.eligible(p)
+        self.assertFalse(keep[0])
+        self.assertTrue(keep[1:].all())
+        curve = p[:, ac.PITCH]
+        a, _ = score_power.concentration(x, curve, keep)
+        b, _ = score_power.concentration(x, curve+40, keep, chunk=2)
+        self.assertGreater(score_power.error(a, b, keep)["error"], .9)
+        c, power = score_power.concentration(x*0., curve, keep)
+        self.assertEqual(power.sum(), 0.)
+        self.assertEqual(score_power.error(a, c, keep)["n"], int(keep.sum()))
+        with self.assertRaises(ValueError):
+            score_power.concentration(x[:-1], curve, keep)
 
     def test_fraction_rendering_support_and_pitch(self):
         p = self.p

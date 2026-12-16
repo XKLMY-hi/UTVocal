@@ -69,3 +69,26 @@ def load(codec, kind, predictor: Path | None):
     if proof.get("dry"):
         raise ValueError("Smoke-test weights are not for song rendering")
     return Generated(codec.checkpoint, model, kind, sha256(predictor))
+
+
+@dataclass(frozen=True)
+class Upper:
+    """Optional upper-band periodicity synthesis, separate from resonance and breath."""
+    codec_hash: str
+    prior: torch.nn.Module
+    fingerprint: str
+
+    @classmethod
+    def load(cls, codec, file: Path):
+        from . import upper_prior
+        prior, proof = upper_prior.Prior.load(file, codec)
+        if proof.get("dry") is not False or proof.get("model") != sha256(Path(upper_prior.__file__)):
+            raise ValueError("Use a verified upper estimator from the matching implementation")
+        return cls(codec.checkpoint, prior, sha256(file))
+
+    @torch.inference_mode()
+    def apply(self, codec, params, spectrum, pitch):
+        from . import upper_prior
+        if self.codec_hash != codec.checkpoint or self.prior.training:
+            raise ValueError("Unexpected upper model or codec")
+        return upper_prior.apply(codec.model, params, spectrum, pitch, self.prior.predict(params))

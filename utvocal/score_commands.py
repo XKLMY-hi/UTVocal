@@ -22,6 +22,7 @@ def add_texture(cmd):
     cmd.add_argument("--texture", choices=("noise", "zero", "balanced", "mean", "gaussian",
                                            "flow2", "flow4", "flow8"), default="noise")
     cmd.add_argument("--code-model", type=Path, help="Frozen predictor for mean, gaussian and flow textures")
+    cmd.add_argument("--upper-model", type=Path, help="Predict upper harmonic power from the score controls")
 
 
 def register(sub, add_peak_argument):
@@ -183,6 +184,7 @@ def run(args, export_wave):
         raise ValueError("Peak protection applies only to WAV exports")
     codec = V2Codec(args.checkpoint, args.device)
     texture = code_texture.load(codec, args.texture, args.code_model)
+    upper = code_texture.Upper.load(codec, args.upper_model) if args.upper_model else None
     high_grid.configure(codec, args.high_grid)
     profile = registers.load(args.profile) if args.profile else None
     start = time.perf_counter()
@@ -195,7 +197,7 @@ def run(args, export_wave):
     if args.device == "cuda":
         torch.cuda.synchronize(codec.device)
     ready = time.perf_counter()
-    y = performance.synthesize(codec, p, kind=texture, expression=expr, techniques=effects)
+    y = performance.synthesize(codec, p, kind=texture, expression=expr, techniques=effects, upper=upper)
     elapsed = time.perf_counter()-ready
     if audio:
         export_wave(dst, y, args.peak_dbfs)
@@ -204,6 +206,7 @@ def run(args, export_wave):
                     profile=sha256(args.profile) if args.profile else None,
                     pitch=sha256(args.pitch) if args.pitch else None, texture=args.texture,
                     code_model=getattr(texture, "fingerprint", None),
+                    upper_model=upper.fingerprint if upper else None,
                     expressions=sha256(args.expressions) if args.expressions else None,
                     techniques=sha256(args.techniques) if args.techniques else None,
                     singer_prior=sha256(args.singer_prior) if args.singer_prior else None,
