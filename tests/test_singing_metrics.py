@@ -7,6 +7,7 @@ import numpy as np
 from experiments import svs_score_audio as bench,svs_singing as analysis,svs_phrasing as phr
 from experiments import svs_gestures as gestures,svs_wave_detail as detail
 from experiments import compare_svs_songs as contrast
+from experiments import svs_detection as detection
 from experiments import svs_diction as diction,initial_probe as phone
 from experiments import svs_transfer as transfer
 from experiments import svs_dynamics as dynamics,svs_vowel_edges as edges
@@ -147,6 +148,29 @@ class SingingTests(unittest.TestCase):
         outcome = bench.distances(tests,np.zeros(5),np.array([True]*4+[False]))
         self.assertEqual(outcome,dict(n=4,measured=3,within50=1,over200=1,octave=1,penalty=125.))
         self.assertIsNone(bench.distances(tests,np.zeros(5),np.zeros(5,bool)))
+
+    def test_coverage_can_hide_worse_detected_pitch(self):
+        # Half the frames are missing in the first signal. It is more
+        # accurate on the frames which *are* detected.
+        a = bench.distances(np.array([20.,np.nan,60.,np.nan]),np.zeros(4),np.ones(4,bool))
+        b = bench.distances(np.full(4,60.),np.zeros(4),np.ones(4,bool))
+        self.assertEqual(detection.observed(a),(.5,40.))
+        parts = detection.decompose(a,b)
+        self.assertEqual(parts,dict(gain=60.,coverage_component=75.,error_component=-15.,
+                                   detected_gain=-20.,coverage_points=50.,half_penalty_gain=10.))
+        self.assertEqual(detection.decompose(b,a),{k:-v for k,v in parts.items()})
+
+    def test_detection_decomposition_preserves_weighting_and_rejects_undefined_means(self):
+        a = dict(n=10,measured=9,penalty=29.)
+        b = dict(n=10,measured=10,penalty=20.)
+        def song(x,y):
+            return dict(left=dict(reference=dict(all=x)),right=dict(reference=dict(all=y)))
+        result = detection.summarize(dict(nit=[song(a,b)],pjs=[song(b,a)]*4),"left","right")
+        self.assertEqual(result["all.gain"]["gain"],0.)
+        self.assertEqual(result["all.gain"]["wins"],1)
+        for bad in (dict(a,n=11),dict(a,measured=0),dict(a,penalty=19.),dict(a,penalty=float("nan"))):
+            with self.assertRaises(ValueError):
+                detection.decompose(bad,a)
 
     def test_paired_bootstrap_uses_singers_as_clusters_and_entire_songs(self):
         # Unequal song counts must not over-weight the second artist.
