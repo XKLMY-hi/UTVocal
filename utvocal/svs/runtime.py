@@ -14,7 +14,7 @@ from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import accent, artifact, balance, interpretation as ip, musicianship as mu, storage
+from . import accent, artifact, balance, cadence, interpretation as ip, musicianship as mu, storage
 
 
 class RelativePitch:
@@ -46,7 +46,8 @@ class Engine:
         self.accent = pair.accent
         if pair.performance is not None:
             performer = mu.Performer(pair.performance,self.device)
-            self.performance = ip.Interpretation(performer,self.tuner,pair.amounts)
+            self.performance = ip.Interpretation(performer,self.tuner,pair.amounts,
+                                                 phrasing=pair.metadata.get("cadence","original"))
             self.breath = pair.breath
         self.table = pair.table
         self.anchor = anchor
@@ -91,6 +92,8 @@ class Engine:
             state["breaths"] = render.suggestions(score,self.timing,breath_path)
         if pitch_style is not None:
             state = pitch_style.preview(state,score)
+        if self.performance is not None and self.performance.phrasing!="original":
+            state["cents_from_A4"] = cadence.pickups(state["cents_from_A4"],items,marks,lead).tolist()
         return state
 
     @torch.inference_mode()

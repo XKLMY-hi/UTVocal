@@ -8,7 +8,7 @@ import torch
 from experiments import fit_performer as fit
 from utvocal import acoustic as am,articulation as art,analysis_v2 as ac,tuning
 from utvocal.dsp import SR,HOP
-from utvocal.svs import musicianship as mu
+from utvocal.svs import cadence,musicianship as mu
 
 
 class PerformanceTests(unittest.TestCase):
@@ -53,6 +53,30 @@ class PerformanceTests(unittest.TestCase):
             x = fit.oscillation(t[keep],voice[keep])
             self.assertAlmostEqual(x[0],.65,places=3)
             self.assertAlmostEqual(x[1]+5.6,5.75,places=3)
+
+    def test_note_phase_is_independent_of_an_earlier_phrase(self):
+        def predict(items):
+            c = mu.clock(am.units(items),SR*4,0)
+            y = np.tile([.1,0.,.76,-.25],(len(c.base),1))
+            v = cadence.sustain(c,y)
+            for i in range(len(items)):
+                self.assertAlmostEqual(v[(c.index==i)&c.active].mean(),0.,places=5)
+            self.assertFalse(v[~c.active].any())
+            self.assertGreater(np.std(v),10.)
+            return v
+        a = predict(self.items)
+        b = predict([replace(self.items[-1],midi=73)])
+        np.testing.assert_array_equal(a[600:],b[600:])
+
+    def test_pickups_fill_only_the_pre_beat_gap(self):
+        q = np.arange(810,dtype=np.float32)
+        marks = np.asarray([[-10*HOP,0],[SR//2,SR//2],[3*SR-15*HOP,3*SR]])
+        z = cadence.pickups(q,self.items,marks,10*HOP)
+        np.testing.assert_array_equal(z[:10],10.)
+        np.testing.assert_array_equal(z[595:610],610.)
+        np.testing.assert_array_equal(z[10:595],q[10:595])
+        np.testing.assert_array_equal(z[610:],q[610:])
+        np.testing.assert_array_equal(q,np.arange(len(q)))
 
     def test_phrase_edge_shrinkage_never_targets_connected_notes_or_rests(self):
         c = mu.clock(am.units(self.items),4*SR,0)

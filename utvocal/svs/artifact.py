@@ -58,13 +58,14 @@ class Pair:
 def checked(state,field,meta):
     recipe = config.Recipe.parse(meta["recipe"])
     extended = "performance" in meta
-    modern = ("accent" in meta or "expression_law" in meta)
+    modern = ("accent" in meta or "expression_law" in meta or "cadence" in meta)
     expected_format = SUNG if modern else EXPRESSIVE if extended else training.EXPORT
     expected = {"wave","score","table","timing","medians"}
     if extended:
         expected.add("performance")
     if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
+            or ("cadence" in meta and (not extended or meta["cadence"] not in ip.CADENCES[1:]))
             or ("expression_law" in meta and meta["expression_law"]!="balanced")):
         raise ValueError("Unexpected parameter groups")
     performance = amounts = breath = None
@@ -102,7 +103,7 @@ def checked(state,field,meta):
 
 
 def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
-           accent_model=None,accent_amount=None,expression_law="original"):
+           accent_model=None,accent_amount=None,expression_law="original",cadence="original"):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score,performance) if p is not None):
         raise ValueError("Use a separate export folder")
@@ -134,6 +135,8 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
         raise ValueError("An accent amount requires a validated model")
     if expression_law!="original":
         meta.update(format=SUNG,expression_law=expression_law)
+    if cadence!="original":
+        meta.update(format=SUNG,cadence=cadence)
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a

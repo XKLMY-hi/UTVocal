@@ -155,7 +155,7 @@ def evaluate(a):
             performer = mu.Performer(net,a.device)
             for depth in a.depth:
                 label = f"{name}@{a.center:.3f}/{depth:.3f}"
-                models[label] = ip.Interpretation(performer,anchor,ip.Amounts(a.center,depth))
+                models[label] = ip.Interpretation(performer,anchor,ip.Amounts(a.center,depth),phrasing=a.cadence)
     seen,groups = set(),defaultdict(list)
     for speaker,s in songs(a):
         key = speaker,s.name
@@ -176,7 +176,7 @@ def evaluate(a):
                                       for g in summary.values())) for b in ("rule","pooled")}
     out = dict(format="utvocal.svs.singing.v1",split=a.split,proof=proof,script=sha256(Path(__file__)),
                pooled=sha256(a.frozen/"pooled.json"),pairing="equal songs per singer, equal singers",
-               singers=len(groups),songs=len(seen),wins=wins,balanced=balanced)
+               singers=len(groups),songs=len(seen),wins=wins,balanced=balanced,cadence=a.cadence)
     if a.split=="external":
         from experiments import kodoku_data
         out.update(credit=kodoku_data.CREDIT,held=sha256(a.held/"index.json"))
@@ -194,6 +194,7 @@ def parser():
     p.add_argument("--model",type=Path,action="append",required=True)
     p.add_argument("--performance",type=Path,action="append")
     p.add_argument("--center",type=float,default=1.)
+    p.add_argument("--cadence",choices=("original","release"),default="original")
     p.add_argument("--depth",type=float,nargs="+",default=[0.,1.])
     p.add_argument("--split",choices=("valid","test","external"),default="valid")
     p.add_argument("--device",choices=("cpu","cuda"),default="cpu")

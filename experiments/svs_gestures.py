@@ -137,7 +137,7 @@ def run(a):
             name = folder.name+"@"+str(amount)
             if name in models:
                 raise ValueError("Repeated expressive control")
-            models[name] = ip.Interpretation(performer,voice,ip.Amounts(a.center,amount))
+            models[name] = ip.Interpretation(performer,voice,ip.Amounts(a.center,amount),phrasing=a.cadence)
     groups = defaultdict(list)
     seen = set()
     for singer,song in singing.songs(a):
@@ -158,7 +158,8 @@ def run(a):
         source = dict(credits=[singing.jp.nit.CREDIT,singing.jp.pjs.CREDIT],
                       data=[sha256(a.data/sp/"index.json") for sp in ("nit","pjs")])
     return dict(format="utvocal.svs.gestures.v1",score=meta,source=source,performance=proof,split=a.split,
-                center=a.center,singers=len(groups),songs=len(seen),script=sha256(Path(__file__)),balanced=means)
+                center=a.center,cadence=a.cadence,singers=len(groups),songs=len(seen),
+                script=sha256(Path(__file__)),balanced=means)
 
 
 if __name__=="__main__":

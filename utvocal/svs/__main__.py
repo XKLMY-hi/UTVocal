@@ -9,7 +9,7 @@ from .. import expression, score_commands
 from ..__main__ import export_wave,peak_dbfs
 from ..joint import options,onset_import,render
 from ..score import read_ust
-from . import artifact,balance,checks,fixture,precision,training
+from . import artifact,balance,checks,fixture,interpretation,precision,training
 from .runtime import Engine
 
 
@@ -49,6 +49,8 @@ def parser():
     save.add_argument("--accent-amount",type=float,help="Fraction of predicted gain to apply in (0,1]")
     save.add_argument("--expression-law",choices=("original","balanced"),default="original",
                       help="Balance pressure over the lowest pair of harmonics and shape breath noise")
+    save.add_argument("--cadence",choices=interpretation.CADENCES,default="original",
+                      help="Preview pre-beat consonants on the next pitch, optionally align vibrato to release")
     save.add_argument("--band-balance",choices=balance.MODES,default="none",
                       help="Match predicted low-band noise power to the adapted vowel envelope")
     for axis in ("center","sustain","dynamics"):
@@ -131,7 +133,7 @@ def main(argv=None):
         result = artifact.export(a.wave,a.score,a.out,performance=a.performance,
                                   amounts=Amounts(**values) if values else None,breath=a.breath_model,
                                   band_balance=a.band_balance,accent_model=a.accent_model,
-                                  accent_amount=a.accent_amount,expression_law=a.expression_law)
+                                  accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)

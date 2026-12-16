@@ -11,10 +11,11 @@ import torch
 from .. import analysis_v2 as ac,tuning
 from ..joint import modulation,phrasing
 from ..provenance import sha256
-from . import musicianship as mu,training
+from . import cadence,musicianship as mu,training
 
 
 NAME = "performance.pt"
+CADENCES = ("original","pickup","release")
 
 
 def breath_model(spec):
@@ -113,7 +114,10 @@ def selected(folder):
 
 class Interpretation:
     """Predict center and sustain separately. Manual edits replace the full proposal."""
-    def __init__(self,performer,tuner,amounts):
+    def __init__(self,performer,tuner,amounts,*,phrasing="original"):
+        if phrasing not in CADENCES:
+            raise ValueError("Unrecognized note phase")
+        self.phrasing = phrasing
         self.performer,self.tuner,self.amounts = performer,tuner,amounts
 
     def curves(self,units,samples,lead,*,bank_sustain=False):
@@ -125,7 +129,7 @@ class Interpretation:
             delta = mix*delta+(1.-mix)*raw
         center = tuning.apply_correction(c.base,delta,c.active)
         if self.amounts.sustain:
-            movement = mu.sustain(c,v)
+            movement = cadence.sustain(c,v) if self.phrasing=="release" else mu.sustain(c,v)
             if bank_sustain:
                 # The optional bank style acts only on sufficiently long notes.
                 # Prevent doubling there while keeping shorter predicted holds.

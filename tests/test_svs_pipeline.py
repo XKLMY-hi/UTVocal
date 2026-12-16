@@ -131,7 +131,8 @@ class Pipeline(unittest.TestCase):
                       study=dict(flat=dict(score=4.),ridge=dict(score=3.)))
         training.atomic(source,stress)
         output = self.root/"sung"
-        opts = dict(performance=folder,breath=path,accent_model=source,expression_law="balanced")
+        opts = dict(performance=folder,breath=path,accent_model=source,expression_law="balanced",
+                    cadence="release")
         with self.assertRaises(ValueError):
             artifact.export(self.out/"wave",self.out/"score",output,amounts=ip.Amounts(dynamics=.8),**opts)
         artifact.export(self.out/"wave",self.out/"score",output,**opts)
