@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from experiments import compare_svs_songs as paired,svs_diction as diction,svs_dynamics as dyn
-from experiments import svs_score_audio as bench
+from experiments import svs_score_audio as bench,vocal_phrases as phrases
 from utvocal import analysis_v2 as ac,score_commands
 from utvocal.dsp import HOP
 from utvocal.provenance import sha256
@@ -127,6 +127,8 @@ def run(a):
             regions = list(dyn.intervals(row,items,marks,len(p.controls)))
             local = {}
             times = {"human":dyn.changes(row.frames,regions)}
+            points = phrases.landmarks(row.frames,items)
+            times["human"].update(phrases.measure(row.frames,points))
             totals["human"].append((labels,match(meter,row.frames,labels,loc["beat"])))
             for arm,x in signals.items():
                 local[arm] = bench.analyze(row,ref,x,pitch,items,gallery)
@@ -136,12 +138,14 @@ def run(a):
                 local[arm].update(peak=float(abs(x).max()),consonants=dict(
                     n=len(labels),correct=int((logits.argmax(1)==labels).sum())))
                 times[arm] = dyn.changes(frames,regions)
+                times[arm].update(phrases.measure(frames,points))
             for arm,samples in times.items():
                 for k,values in samples.items():
                     dynamics[arm][k].extend(values)
             study = dyn.compare(times)
             for arm in ARMS:
-                local[arm]["dynamics"] = {k:r for k,r in study[arm].items() if k in DYNAMICS}
+                local[arm]["dynamics"] = {k:r for k,r in study[arm].items()
+                                          if k in DYNAMICS or k.startswith(("shape_","tilt_"))}
             songs.append(dict(key=key,score=bench.score.score_key(sheet),arms=local,
                               preview=storage.digest([pitch.tolist(),goals.tolist()]),**stats))
             print(singer,key,len(items),round(time.perf_counter()-start,1),flush=True)
@@ -159,7 +163,7 @@ def run(a):
                 model=sha256(a.model/artifact.MANIFEST),script=sha256(Path(__file__)),
                 tools=[sha256(a.engine),sha256(a.wavtool)],probe=sha256(a.probe),
                 protocol={m.__name__:sha256(Path(m.__file__)) for m in
-                          (diction,dyn,bench,bench.original,paired,accent,diction.ip)},
+                          (diction,dyn,bench,bench.original,paired,accent,diction.ip,phrases)},
                 sources={s:sha256(a.data/s/"index.json") for s in groups},
                 results=groups,balanced=balanced,paired=changes,bootstraps=paired.ITERATIONS,
                 dynamics=dyn.reduce([g["dynamics"] for g in groups.values()]),

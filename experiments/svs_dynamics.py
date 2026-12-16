@@ -17,7 +17,7 @@ import numpy as np
 import torch
 from scipy.ndimage import gaussian_filter1d
 
-from experiments import svs_score_audio as bench,svs_song_vowels as vowels
+from experiments import svs_score_audio as bench,svs_song_vowels as vowels,vocal_phrases as phrases
 from utvocal import acoustic as am,analysis_v2 as ac,score_commands
 from utvocal.dsp import HOP,SR
 from utvocal.joint import tract as tr
@@ -125,6 +125,8 @@ def reduce(rows):
     for m in modes:
         result[m] = {}
         for k,obs in rows[0][m].items():
+            if not all(k in r[m] for r in rows):
+                continue
             result[m][k] = {name:(sum(r[m][k][name] for r in rows) if name=="n" else
                                     float(np.mean([r[m][k][name] for r in rows]))) for name in obs}
     return result
@@ -163,9 +165,12 @@ def run(a):
             row = targets[key]
             signals["human"] = row.frames
             regs = list(intervals(row,items,engine.timing.predict(items),len(pred.controls)))
+            points = phrases.landmarks(row.frames,items)
             counts.append((len(regs),len(items)))
             for tag,x in signals.items():
                 for meter,samples in changes(x,regs).items():
+                    data[tag][meter].extend(samples)
+                for meter,samples in phrases.measure(x,points).items():
                     data[tag][meter].extend(samples)
             print(sp,key,len(regs),round(time.perf_counter()-start,2),flush=True)
         result[sp] = compare(data)
@@ -175,7 +180,8 @@ def run(a):
     return dict(format="utvocal.svs.dynamics.v1",model=sha256(a.model/artifact.MANIFEST),
                 script=sha256(Path(__file__)),sources={sp:sha256(a.data/sp/"index.json") for sp in result},
                 split=a.split,variation=a.variation,seed=a.seed,credit=bench.paired_voice.CREDIT,
-                regions=note_counts,results=result,balanced=reduce(list(result.values())))
+                regions=note_counts,results=result,balanced=reduce(list(result.values())),
+                phrasing=sha256(Path(phrases.__file__)))
 
 
 if __name__=="__main__":

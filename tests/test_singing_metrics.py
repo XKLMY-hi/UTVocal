@@ -10,6 +10,7 @@ from experiments import compare_svs_songs as contrast
 from experiments import svs_diction as diction,initial_probe as phone
 from experiments import svs_transfer as transfer
 from experiments import svs_dynamics as dynamics,svs_vowel_edges as edges
+from experiments import vocal_phrases as shapes
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
 from utvocal.dsp import HOP,SR
 from utvocal.svs import balance,interpretation as ip,musicianship as mu
@@ -20,6 +21,25 @@ class SingingTests(unittest.TestCase):
         self.items = (art.Mora(0,SR,69,"","a"),art.Mora(SR,3*SR//2,74,"k","i"),
                       art.Mora(SR*6,SR*7,69,"m","o"))
         self.s = bench.sheet(self.items)
+
+    def test_phrase_envelope_uses_written_edges_and_counts_missing_synthesis(self):
+        p = np.full((1600,ac.CHANNELS),.9,np.float32)
+        p[:,ac.LEVEL] = -24./shapes.DB
+        p[290:300,ac.LEVEL] -= 6./shapes.DB
+        p[1390:1400,ac.LEVEL] -= 4./shapes.DB
+        p[1400:,ac.LEVEL] -= 60./shapes.DB
+        times = shapes.landmarks(p,self.items)
+        q = shapes.measure(p,times)
+        self.assertEqual(len(q["shape_attack"]),2)
+        self.assertEqual(len(q["shape_join_cv"]),1)
+        self.assertNotIn("shape_join_vowel",q)
+        np.testing.assert_allclose(q["shape_release"],[-6.,-4.],atol=1.e-4)
+        np.testing.assert_allclose(q["shape_last50"],[-6.,-4.],atol=1.e-4)
+        self.assertEqual(q["shape_trail"][-1],-30.)
+        np.testing.assert_allclose(shapes.measure(p[:300],times)["shape_missing"],[0.,0.,1.])
+        p[:300,ac.LEVEL] -= 42./shapes.DB
+        self.assertEqual(shapes.measure(p,times)["shape_missing"],[1.,1.,0.])
+        self.assertEqual(len(shapes.landmarks(p,self.items)["shape_missing"][0]),1)
 
     def test_diction_uses_written_clock_and_silent_padding(self):
         marks = np.array([[0,0],[SR-1000,SR+400],[6*SR-700,6*SR+20]])
