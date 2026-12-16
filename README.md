@@ -40,6 +40,8 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [连唱的个人音色](docs/connected-singing.md)在 21 位外部歌手上比较五段参考和更多参考。见[联合模型的导入、预推理与完整计时](docs/joint-render.md)及[高音区稀疏谐波对照](docs/partial-omission.md)。
 
 - [真实声库的 495 个 CV](docs/joint-bank.md)揭示了缺元音失败的原因之一。可在导入时[选择频谱校准](docs/spectral-calibration.md)，并按乐句使用[日语连音音高预测](docs/joint-pitch.md)。
+- [日语辅音诊断](docs/initials.md)比较原录音、原版 UTAU、神经重合成和只给元音的谱面生成。分类器换到真实声库后有明显偏差。
+- [同一配音者的声库和两段实唱](docs/paired-voice.md)验证全局与局部音色参数，并逐个替换元音做反查。另见[21 位歌手的完整波形](docs/held-audio.md)和[按孤立元音估计起音](docs/relative-pitch.md)。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
 - [试验唱法曲线与完整计时](docs/techniques.md)支持强声、气声谱形和粗糙纹理。另见[真实发声、紧张度与低频保护测试](docs/voice-quality.md)。
 - [时间轴测试](experiments/utvtu_timeline.py)检查变速、前导时间、音高单位和 48 kHz 到 44.1 kHz 的转换。测试独立运行，不启动 UTvTU。
