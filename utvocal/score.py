@@ -45,6 +45,13 @@ class Unit:
 def read_ust(path: Path, encoding=None):
     """Read note timing including tempo overrides. Never execute UST tool paths."""
     lines, _ = _lines(path, encoding)
+    return parse_ust(lines)
+
+
+def parse_ust(lines, *, max_seconds=60):
+    """Parse decoded UST text. Corpus readers can inspect longer scores before splitting."""
+    if type(max_seconds) is not int or max_seconds < 1:
+        raise ValueError("Expected a positive whole-second score limit")
     sections = []
     for raw in lines:
         line = raw.strip()
@@ -87,8 +94,8 @@ def read_ust(path: Path, encoding=None):
         notes.append(Note(lyric, midi, start, end))
     if not notes:
         raise ValueError("No singing notes in UST")
-    if elapsed > SR*60:
-        raise ValueError("This prototype handles phrases of up to 60 seconds")
+    if elapsed > SR*max_seconds:
+        raise ValueError(f"This prototype handles phrases of up to {max_seconds} seconds")
     return Score(tuple(notes), round(elapsed))
 
 
