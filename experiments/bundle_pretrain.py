@@ -67,7 +67,7 @@ SVS = (
     "tests/test_svs_performance.py",
     "tests/test_bundle.py",
 ) + tuple("utvocal/svs/"+part+".py" for part in (
-    "__init__ __main__ adversarial artifact checks config fixture interpretation musicianship precision runtime score_data score_model "
+    "__init__ __main__ adversarial artifact balance checks config fixture interpretation musicianship precision runtime score_data score_model "
     "score_task storage training wave wave_task").split()
 ) + tuple("utvocal/"+part+".py" for part in (
     "__init__ __main__ acoustic analysis_v2 articulation bandwidth bank_timbre code_texture codec "

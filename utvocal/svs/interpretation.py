@@ -9,7 +9,7 @@ from scipy.ndimage import gaussian_filter1d
 import torch
 
 from .. import analysis_v2 as ac,tuning
-from ..joint import phrasing
+from ..joint import modulation,phrasing
 from ..provenance import sha256
 from . import musicianship as mu,training
 
@@ -116,7 +116,7 @@ class Interpretation:
     def __init__(self,performer,tuner,amounts):
         self.performer,self.tuner,self.amounts = performer,tuner,amounts
 
-    def curves(self,units,samples,lead):
+    def curves(self,units,samples,lead,*,bank_sustain=False):
         c,v = self.performer.plan(units,samples,lead)
         mix = self.amounts.center
         delta = v[:,0].astype(float)*100.
@@ -125,7 +125,12 @@ class Interpretation:
             delta = mix*delta+(1.-mix)*raw
         center = tuning.apply_correction(c.base,delta,c.active)
         if self.amounts.sustain:
-            delta += self.amounts.sustain*mu.sustain(c,v)
+            movement = mu.sustain(c,v)
+            if bank_sustain:
+                # The optional bank style acts only on sufficiently long notes.
+                # Prevent doubling there while keeping shorter predicted holds.
+                movement[(c.end-c.start)[c.index]>=modulation.MIN_LENGTH] = 0.
+            delta += self.amounts.sustain*movement
             pitch = tuning.apply_correction(c.base,delta,c.active)
         else:
             pitch = center

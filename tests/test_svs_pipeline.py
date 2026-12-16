@@ -104,9 +104,10 @@ class Pipeline(unittest.TestCase):
         training.atomic(breath/"report.json",dict(proof=ref,model=sha256(path)))
         output = self.root/"expanded"
         artifact.export(self.out/"wave",self.out/"score",output,performance=folder,
-                        amounts=ip.Amounts(.5,.8,.25),breath=path)
+                        amounts=ip.Amounts(.5,.8,.25),breath=path,band_balance="partial")
         self.assertEqual(artifact.read(output).metadata["format"],artifact.EXPRESSIVE)
         engine = Engine(output)
+        self.assertEqual(engine.balance,"partial")
         plan = engine.preview(self.sheet)
         self.assertEqual(len(plan["relative_db"]),len(plan["cents_from_A4"]))
         self.assertTrue(any(r["suggested"] for r in plan["breaths"]["notes"]))

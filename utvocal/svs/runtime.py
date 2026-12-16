@@ -14,7 +14,7 @@ from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import artifact, interpretation as ip, musicianship as mu, storage
+from . import artifact, balance, interpretation as ip, musicianship as mu, storage
 
 
 class RelativePitch:
@@ -50,6 +50,7 @@ class Engine:
         self.table = pair.table
         self.anchor = anchor
         self.metadata = pair.metadata
+        self.balance = self.metadata.get("band_balance","none")
         self.proof = dict(field=self.metadata["sha256"][artifact.FIELD],
                           timing=storage.digest([self.timing.weights.tolist(),self.timing.medians.tolist()]),
                           tuner=self.metadata["sha256"][artifact.WEIGHTS])
@@ -72,12 +73,9 @@ class Engine:
             items = from_score(score)
             marks = self.timing.predict(items)
             lead = max(0,-int(marks[0,0]))
-            curve,center,db = self.performance.curves(am.units(items),score.samples,lead)
-            # An explicit bank-derived sustain replaces the predicted modulation.
-            # Attack-only evidence leaves the model's long notes untouched.
-            if (pitch_style is not None and pitch_style.detail!="attack"
-                    and pitch_style.profile.depth>0.):
-                curve = center
+            bank_sustain = (pitch_style is not None and pitch_style.detail!="attack"
+                            and pitch_style.profile.depth>0.)
+            curve,_,db = self.performance.curves(am.units(items),score.samples,lead,bank_sustain=bank_sustain)
             state = dict(format=score_commands.FORMAT,score_sha256=score_key(score),
                          timing=self.proof["timing"],tuner=self.proof["tuner"],
                          lead=lead,samples=score.samples,rate=SR,hop=HOP,cents_from_A4=curve.tolist())
@@ -127,7 +125,8 @@ class Engine:
                 or not np.isfinite(prediction.controls).all() or not np.isfinite(plan.pitch).all()
                 or not -6900.<=plan.pitch.min()<=plan.pitch.max()<=5800.):
             raise ValueError("Invalid predicted acoustic controls or edited pitch")
-        p = torch.as_tensor(prediction.controls,device=self.device,dtype=torch.float32)[None]
+        controls = balance.match(prediction.controls,self.balance)
+        p = torch.as_tensor(controls,device=self.device,dtype=torch.float32)[None]
         f0 = torch.as_tensor(plan.pitch,device=self.device,dtype=torch.float32)[None,:,None]
         gesture = prediction.gesture(expression,self.device)
         cue = None

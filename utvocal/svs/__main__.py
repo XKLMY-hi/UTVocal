@@ -9,7 +9,7 @@ from .. import expression, score_commands
 from ..__main__ import export_wave,peak_dbfs
 from ..joint import options,onset_import,render
 from ..score import read_ust
-from . import artifact,checks,fixture,precision,training
+from . import artifact,balance,checks,fixture,precision,training
 from .runtime import Engine
 
 
@@ -45,6 +45,8 @@ def parser():
         save.add_argument("--"+name,type=Path,required=True)
     save.add_argument("--performance",type=Path,help="Validated score-only performance stage")
     save.add_argument("--breath-model",type=Path,help="Validated editable breathing proposals")
+    save.add_argument("--band-balance",choices=balance.MODES,default="none",
+                      help="Match predicted low-band noise power to the adapted vowel envelope")
     for axis in ("center","sustain","dynamics"):
         save.add_argument("--"+axis,type=float,help="Exported performance amount in [0,1]")
     check = sub.add_parser("check",help="Check speed and controls in a standalone pair")
@@ -123,7 +125,8 @@ def main(argv=None):
         from .interpretation import Amounts
         values = {k:getattr(a,k) for k in ("center","sustain","dynamics") if getattr(a,k) is not None}
         result = artifact.export(a.wave,a.score,a.out,performance=a.performance,
-                                 amounts=Amounts(**values) if values else None,breath=a.breath_model)
+                                  amounts=Amounts(**values) if values else None,breath=a.breath_model,
+                                  band_balance=a.band_balance)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)

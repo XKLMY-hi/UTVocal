@@ -8,7 +8,7 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import config, interpretation as ip, storage, training
+from . import balance, config, interpretation as ip, storage, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -59,6 +59,7 @@ def checked(state,field,meta):
     if extended:
         expected.add("performance")
     if (set(state)!=expected or extended!=("performance" in meta)
+            or meta.get("band_balance","none") not in balance.MODES
             or meta["format"] not in (training.EXPORT,EXPRESSIVE)):
         raise ValueError("Unexpected parameter groups")
     performance = amounts = breath = None
@@ -88,7 +89,7 @@ def checked(state,field,meta):
                 ja.table_check(state["table"].numpy()),meta,performance,amounts,breath)
 
 
-def export(wave,score,out,*,performance=None,amounts=None,breath=None):
+def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none"):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score,performance) if p is not None):
         raise ValueError("Use a separate export folder")
@@ -97,6 +98,8 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None):
     if shared!=other:
         raise ValueError("The two stages must use the same recipe and corpus")
     meta = dict(shared,format=training.EXPORT,selection=dict(wave=a,score=b))
+    if band_balance!="none":
+        meta["band_balance"] = band_balance
     field = tr.Field(acoustic["curve"].numpy())
     state = dict(wave=vocoder["weights"],score=acoustic["weights"],
                  **{k:acoustic[k] for k in ("timing","medians","table")})
