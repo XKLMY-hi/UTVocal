@@ -25,3 +25,24 @@ foreach ($panel in "ksnm","thr","gzbp") {
     python experiments/original_reference.py --previous "outputs/v2/original-$panel.json" --vowels "$model/$panel.json" --out "$model/original-$panel.json"
 }
 ~~~
+
+## 原版 resampler 和 wavtool 的五秒合成
+
+[乐句对照](../experiments/original_phrase.py)锁定[八音符日语 UST](../examples/sora.ust)以及 [Chiaki 单音库和つくよみちゃん连续音库](v2-corpus.md)。在同一时间轴上比较三路 48 kHz 波形。原版两程序均为安装目录原文件，其中 `wavtool.exe` 的 SHA-256 为 `3717891b7cbc788731bbf7459d724283923b4642ba687ca269ee81bd18370cb0`。
+
+1. 原版重采样并由 wavtool 按给定交叠、包络和偏移拼接。仅在临时目录读取原版产生的头和数据，随后转到 48 kHz。
+2. 重用同一批原版单音，以神经路径的等功率淡变和 48 kHz 混合代替 wavtool，用于区分单音与拼接的影响。
+3. 神经渲染器用同一批别名和 OTO，启用高次谐波跟随，不加额外表情。
+
+此处是两个原版程序加统一的实验调度，未复现图形编辑器的默认连音和调教策略。原版保持速度 100，当连续音先行发声长于乐谱允许的提前量时，采用 STP 跳过多余的开头。神经路径会压缩这一段。短音的辅音保留方式不同。两路共享音符位置和音高曲线，音高预推理由[谱面模型](tuning-pilot.md)独立完成。UTAU 端选择 125 BPM 的五 tick 网格，每 5 ms 一个时刻，把相对音高取整为音分，按有符号 12 位编码。这是引擎内部曲线步长，原谱面速度和时值不变。声库没有作为模型训练输入。
+
+- 平音、自动调教、末音编辑三种输入。编辑在最后一个音节追加约 100 音分抬高和 5 Hz、峰值 55 音分颤动，首尾各 100 ms 渐变。原有曲线保留，编辑前后分别合成。
+- 50 ms 计量窗必须完全在音符起拍后及单元结束前。±50 音分命中的分母含未检出。误差只在三者均检出的同一批窗口计算。第四项测编辑响应，以编辑前后目标差值绝对值至少 35 音分的窗口为准，直接比较实测音高变化和指令变化。没有按测得延迟后移目标。
+- 校准时使用 240 Hz 输入，A3 上叠加 +100 音分和正、负两种相位的 3 Hz、140 音分正弦，每种各 96 个读数，全部检出，MAE 各为 3.28、3.60 音分。wavtool 拼接三段各 500 ms、两处各重叠 40 ms 的信号，结果 1,420 ms。
+- 八音符实测两个声库都只有末尾静音少了两个 44.1 kHz 采样点。仅在尾部静音对齐总长度，没有平移音符。原版首轮生成 frq、后两轮复用。调用还含临时文件、进程启动，且后台有其他运算，不据此比较引擎速度。
+
+~~~powershell
+$orig = @("--engine","D:/UTAU/resampler.exe","--wavtool","D:/UTAU/wavtool.exe")
+$banks = @("--cv","data/eval-chiaki/ChiakiCV_tandoku","--tyc","data/tyc")
+python experiments/original_phrase.py @orig @banks --score examples/sora.ust --tuner outputs/pitch/nit2/tuner.json --checkpoint "$model/best.pt" --out "$model/original-song.json"
+~~~
