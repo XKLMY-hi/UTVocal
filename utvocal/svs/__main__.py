@@ -9,7 +9,7 @@ from .. import expression, score_commands
 from ..__main__ import export_wave,peak_dbfs
 from ..joint import options,onset_import,render
 from ..score import read_ust
-from . import artifact,balance,checks,fixture,interpretation,precision,syllables,training
+from . import artifact,balance,checks,fixture,interpretation,nuance,precision,syllables,training
 from .runtime import Engine
 
 
@@ -51,6 +51,10 @@ def parser():
     save.add_argument("--diction-amount",type=float,help="Fraction of the aligned attack to use in (0,1]")
     save.add_argument("--syllables",choices=syllables.MODES,default="standard",
                       help="Keep the vowel color across consonants and optionally shorten early closures")
+    save.add_argument("--nuance-model",type=Path,help="Validated vowel modulation predictor")
+    save.add_argument("--nuance-amount",type=float,help="Sub-note motion strength in (0,1.5]")
+    save.add_argument("--nuance-gain",choices=nuance.GAINS,help="Apply motion to level, spectral shape or both")
+    save.add_argument("--nuance-steps",type=int,help="Flow integration steps (default 5)")
     save.add_argument("--expression-law",choices=("original","balanced"),default="original",
                       help="Balance pressure over the lowest pair of harmonics and shape breath noise")
     save.add_argument("--cadence",choices=interpretation.CADENCES,default="original",
@@ -138,7 +142,9 @@ def main(argv=None):
                                   amounts=Amounts(**values) if values else None,breath=a.breath_model,
                                   band_balance=a.band_balance,accent_model=a.accent_model,
                                   accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence,
-                                  diction_model=a.diction_model,diction_amount=a.diction_amount,syllable_mode=a.syllables)
+                                  diction_model=a.diction_model,diction_amount=a.diction_amount,syllable_mode=a.syllables,
+                                  nuance_model=a.nuance_model,nuance_amount=a.nuance_amount,
+                                  nuance_gain=a.nuance_gain,nuance_steps=a.nuance_steps)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)

@@ -194,6 +194,33 @@ class Pipeline(unittest.TestCase):
         right = refined.prepare(self.sheet,edited)
         np.testing.assert_array_equal(left.controls[:,keep],right.controls[:,keep])
         self.assertTrue(np.isfinite(refined.synthesize(right)).all())
+        from experiments import fit_nuance
+        mod = self.root/"nuance"
+        args = fit_nuance.parser().parse_args(["--out",str(mod),"--steps","3","--batch","3",
+                                              "--interval","2","--width","32","--depth","1"])
+        corpus = training.load_corpus(self.out/"procedure",checks.recipe("fixture"),controls_only=True)
+        try:
+            with redirect_stdout(io.StringIO()):
+                fit_nuance.run(args,corpus)
+        finally:
+            corpus.features._mmap.close()
+        target = self.root/"modulated"
+        with self.assertRaises(ValueError):
+            artifact.export(self.out/"wave",self.out/"score",target,nuance_model=mod)
+        artifact.export(self.out/"wave",self.out/"score",target,**opts,diction_model=attacks,
+                        syllable_mode="timing",nuance_model=mod,nuance_amount=.8,nuance_steps=2)
+        from utvocal.svs import nuance
+        (mod/nuance.NAME).unlink()
+        modulated = Engine(target)
+        self.assertEqual(modulated.metadata["format"],artifact.MODULATED)
+        proposal = modulated.preview(self.sheet)
+        with patch.object(modulated.performance,"curves",side_effect=AssertionError("Reran pitch model")):
+            p = modulated.prepare(self.sheet,proposal)
+            with self.assertRaises(ValueError):
+                modulated.prepare(self.sheet,dict(proposal,vibrato_driver=[]))
+            q = modulated.prepare(self.sheet,dict(proposal,cents_from_A4=(p.plan.pitch+100.).tolist()))
+            np.testing.assert_array_equal(p.controls[:,keep],q.controls[:,keep])
+            self.assertTrue(np.isfinite(modulated.synthesize(q)).all())
         training.atomic(folder/"report.json",dict(report,selected=3))
         with self.assertRaises(ValueError):
             ip.selected(folder)

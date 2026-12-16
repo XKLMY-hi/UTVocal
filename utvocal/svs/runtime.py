@@ -14,7 +14,8 @@ from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, sequence, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu, storage, syllables
+from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu
+from . import nuance, storage, syllables
 
 
 class RelativePitch:
@@ -45,6 +46,7 @@ class Engine:
         self.performance = self.breath = None
         self.accent = pair.accent
         self.attacks = pair.attacks.to(self.device) if pair.attacks is not None else None
+        self.motion = pair.motion.to(self.device) if pair.motion is not None else None
         if pair.performance is not None:
             performer = mu.Performer(pair.performance,self.device)
             self.performance = ip.Interpretation(performer,self.tuner,pair.amounts,
@@ -81,12 +83,14 @@ class Engine:
             lead = max(0,-int(marks[0,0]))
             bank_sustain = (pitch_style is not None and pitch_style.detail!="attack"
                             and pitch_style.profile.depth>0.)
-            curve,_,db = self.performance.curves(am.units(items),score.samples,lead,bank_sustain=bank_sustain)
+            curve,center,db = self.performance.curves(am.units(items),score.samples,lead,bank_sustain=bank_sustain)
             state = dict(format=score_commands.FORMAT,score_sha256=score_key(score),
                          timing=self.proof["timing"],tuner=self.proof["tuner"],
                          lead=lead,samples=score.samples,rate=SR,hop=HOP,cents_from_A4=curve.tolist())
             if self.performance.amounts.dynamics:
                 state["relative_db"] = db.tolist()
+            if self.motion is not None:
+                state[nuance.CONTROL] = nuance.driver(curve,center).tolist()
             if self.accent is not None:
                 state["syllable_db"] = self.accent.predict(items,marks).tolist()
             if self.breath is not None and breath_path is None:
@@ -138,6 +142,11 @@ class Engine:
                 changed[mask] = p[mask]
                 changed[1:,ac.ONSET] = np.maximum(np.diff(changed[:,ac.BANDS],axis=0),0.).mean(-1)
             p = changed
+        if self.motion is not None:
+            driver = nuance.read(state,len(p))
+            p = nuance.apply(self.motion,self.metadata["nuance"],p,items,marks,lead,driver,seed)
+        elif nuance.CONTROL in state:
+            raise ValueError("No sub-note modulation model in this export")
         spans,nuclei = perf.segments(items,marks)
         return perf.Prediction(key,plan,p,spans,nuclei)
 
