@@ -1,6 +1,6 @@
 # UTVocal 本地验证与 UTvTU 接入
 
-2026-12-15 · 基于本地 UTvTU-NEXT 的 codex/frontend-next 分支，提交 7abaf22a。对照[产品目标](requirements.md)和[研发路线](roadmap.md)。宿主只读检查，尚未修改或接通。
+2026-12-15 · 基于本地 UTvTU-NEXT 的 codex/frontend-next 分支，提交 7abaf22a。对照[产品目标](requirements.md)和[研发路线](roadmap.md)。本文保留初始接入计划。后续[常驻进程和无界面联调](local-worker.md)已经在真实的 UTvTU 程序集上验证音高与音频往返，宿主项目保持不变。
 
 ## 1. 产品与工程边界
 
@@ -28,7 +28,7 @@
 - 自动预测从未叠加手动偏移的条件产生，缓存须区分自动建议与最终合成曲线。不能把已加 PITD 的完整曲线再次当预测偏移相加。
 - 先按绝对时间计算宿主片段边界，再求样本数。保留先行发声，补偿重采样延迟。复测负 tick、变速、延音、短休止、接缝及整曲累计误差。
 
-[独立检查脚本](../experiments/utvtu_timeline.py)可用 `python experiments/utvtu_timeline.py` 复测。首轮 3 项通过，覆盖 100 ms 前导、120 转 80 BPM、C4/A4/C5 音高单位往返、240,000 到 220,500 个采样及 2 秒标记位置。这里只模拟单位换算，尚未运行 UTvTU 的真实 C# 时间轴、编辑或播放代码。
+[独立检查脚本](../experiments/utvtu_timeline.py)可用 `python experiments/utvtu_timeline.py` 复测。首轮 3 项通过，覆盖 100 ms 前导、120 转 80 BPM、C4/A4/C5 音高单位往返、240,000 到 220,500 个采样及 2 秒标记位置。这里只模拟单位换算。真实 C# 时间轴和编辑曲线另由[联调程序](../experiments/editor_probe.py)复核。
 
 ### 接入顺序
 
