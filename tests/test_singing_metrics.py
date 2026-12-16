@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from experiments import svs_score_audio as bench,svs_singing as analysis,svs_phrasing as phr
+from experiments import svs_gestures as gestures,svs_wave_detail as detail
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
 from utvocal.dsp import HOP,SR
 from utvocal.svs import balance,interpretation as ip,musicianship as mu
@@ -55,6 +56,34 @@ class SingingTests(unittest.TestCase):
         self.assertEqual(b["quiet"],4)
         self.assertEqual(b["correct"],0)
         self.assertEqual(phr.combine([a,b])["windows"],8)
+
+    def test_vibrato_metric_rejects_slides_and_ignores_phase_or_key(self):
+        t = np.arange(.64,step=.01)
+        glide = t*250.-70.
+        self.assertEqual(gestures.periodic(t,glide),(0.,0.))
+        for phase in (.0,1.,2.5):
+            pitch = glide+1200.+65.*np.cos(phase+t*2.*np.pi*5.8)
+            depth,hz = gestures.periodic(t,pitch)
+            self.assertAlmostEqual(depth,65.)
+            self.assertAlmostEqual(hz,5.8)
+
+    def test_silence_rejects_each_written_vowel_even_with_identical_templates(self):
+        frames = np.zeros((8*SR//HOP,ac.CHANNELS))
+        frames[:,ac.LEVEL] = -2.
+        z = bench.sung_vowels(frames,self.items,np.zeros((128,5,32)))
+        self.assertEqual((z["total"],z["hit"],z["rejected"]),(3,0,3))
+        self.assertEqual(z["macro"],0.)
+
+    def test_waveform_study_includes_voicing_failures(self):
+        n = detail.LENGTH
+        p = np.zeros((n,ac.CHANNELS))
+        p[:,ac.STRENGTH] = 1.
+        y = p.copy()
+        y[:,ac.STRENGTH] = 0.
+        wave = np.sin(np.arange(n*HOP)*.1)
+        r = detail.metric(p,y,wave,wave)
+        self.assertEqual((r["voiced"],r["detected"],r["hit"]),(n-16,0,0))
+        self.assertEqual(r["crest_db"],0.)
 
     def test_bank_style_replaces_only_eligible_long_notes(self):
         class Performer:
