@@ -3,8 +3,10 @@ import unittest
 import numpy as np
 
 from tests.test_joint import target
-from experiments import joint_panel as jp, joint_scores as scores
-from utvocal.dsp import HOP
+from experiments import joint_panel as jp, joint_scores as scores, render_joint
+from utvocal import acoustic, performance
+from utvocal.articulation import Mora
+from utvocal.dsp import HOP, SR
 from utvocal.joint import recordings as rec
 
 
@@ -59,3 +61,20 @@ class PanelTests(unittest.TestCase):
         np.testing.assert_array_equal(scores.match(frames, 0, 230), frames[:230])
         with self.assertRaises(ValueError):
             scores.match(frames, 1, 240)
+
+    def test_pitch_evidence_counts_truncated_audio_after_preroll(self):
+        row = target("nit", 1)
+        notes = [Mora(0, len(row.frames)*HOP, 57, "k", "a")]
+        plan = acoustic.design(notes, [[-2400, 0]], notes[0].end, lead=2400,
+                               pitch=np.full(250, -1200.))
+        pred = performance.Prediction(None, plan, row.frames, np.array([[-2400, notes[0].end]]), np.array([0]))
+        audio = np.sin(2*np.pi*220.*np.arange(plan.lead+plan.samples)/SR).astype(np.float32)*.25
+        matched = render_joint.evaluate_pitch(audio, pred, row, notes)
+        self.assertGreater(matched["stable"]["total"], 80)
+        self.assertEqual(matched["stable"]["hit"], matched["stable"]["total"])
+        audio[-SR//2:] = 0.
+        gaps = render_joint.evaluate_pitch(audio, pred, row, notes)
+        self.assertEqual(gaps["stable"]["total"], matched["stable"]["total"])
+        self.assertGreater(gaps["stable"]["missed"], 30)
+        with self.assertRaises(ValueError):
+            render_joint.evaluate_pitch(audio[:-1], pred, row, notes)
