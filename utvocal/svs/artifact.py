@@ -8,7 +8,7 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import accent, balance, config, diction, expressive, interpretation as ip, storage, training
+from . import accent, balance, config, diction, expressive, interpretation as ip, storage, syllables, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -20,7 +20,8 @@ STAGES = ("wave","score")
 EXPRESSIVE = "utvocal.svs.inference.v2"
 SUNG = "utvocal.svs.inference.v3"
 ARTICULATED = "utvocal.svs.inference.v4"
-FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED)
+CONNECTED = "utvocal.svs.inference.v5"
+FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED,CONNECTED)
 
 
 def read_best(folder,stage):
@@ -68,6 +69,10 @@ def checked(state,field,meta):
     if "diction" in meta:
         expected.add("diction")
         expected_format = ARTICULATED
+    if "syllables" in meta:
+        if "diction" not in meta or meta["syllables"] not in syllables.MODES[1:]:
+            raise ValueError("A syllable transition requires a trained consonant network")
+        expected_format = CONNECTED
     if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
             or ("cadence" in meta and (not extended or meta["cadence"] not in ip.CADENCES[1:]))
@@ -97,7 +102,8 @@ def checked(state,field,meta):
                 raise ValueError("Nonfinite "+key+" tensor")
         model.load_state_dict(state[key],strict=True)
         model.eval().requires_grad_(False)
-    clock = Timing(state["timing"].numpy(),state["medians"].numpy())
+    clock_cls = syllables.Clock if meta.get("syllables") in ("timing","compact") else Timing
+    clock = clock_cls(state["timing"].numpy(),state["medians"].numpy())
     stress = None
     if "accent" in meta:
         if amounts.dynamics:
@@ -110,7 +116,7 @@ def checked(state,field,meta):
 
 def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
            accent_model=None,accent_amount=None,expression_law="original",cadence="original",
-           diction_model=None,diction_amount=None):
+           diction_model=None,diction_amount=None,syllable_mode="standard"):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in
            (wave,score,performance,diction_model) if p is not None):
@@ -151,6 +157,8 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
         meta["format"] = ARTICULATED
     elif diction_amount is not None:
         raise ValueError("A predicted consonant gain requires a diction model")
+    if syllable_mode!="standard":
+        meta.update(format=CONNECTED,syllables=syllable_mode)
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a

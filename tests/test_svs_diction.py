@@ -12,7 +12,7 @@ import torch
 from experiments import fit_diction as fit
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art
 from utvocal.dsp import HOP,SR
-from utvocal.svs import checks,diction as d,fixture,training
+from utvocal.svs import checks,diction as d,fixture,syllables,training
 
 
 class Diction(unittest.TestCase):
@@ -72,6 +72,32 @@ class Diction(unittest.TestCase):
         curves[0,0,0] = np.nan
         with self.assertRaises(ValueError):
             d.join(self.controls,self.plan,rows,curves,1.)
+
+    def test_compact_legato_clock(self):
+        items = (art.Mora(0,32*HOP,60,"","o"),art.Mora(32*HOP,90*HOP,61,"k","a"),
+                 art.Mora(120*HOP,180*HOP,65,"m","e"))
+        marks = np.array([[0,0],[16,32],[101,120]])*HOP
+        shorter = syllables.shorten(items,marks)
+        np.testing.assert_array_equal(shorter[:,1],marks[:,1])
+        np.testing.assert_array_equal(shorter[[0,2]],marks[[0,2]])
+        self.assertGreater(shorter[1,0],marks[1,0])
+        self.assertGreaterEqual(shorter[1,1]-shorter[1,0],.55*16*HOP)
+        np.testing.assert_array_equal(syllables.shorten(items,shorter),shorter)
+        np.testing.assert_array_equal(syllables.shorten(self.items,self.marks),self.marks)
+
+    def test_vowel_color_preserves_voicing_and_gain(self):
+        from utvocal.joint import sequence
+        script = sequence.proposed(self.items,self.marks,SR+15*HOP)
+        changed = self.controls.copy()
+        changed[:,ac.ENV.start] -= .2
+        changed[:,ac.LEVEL] -= .05
+        changed[:,ac.BANDS] -= .05
+        out = syllables.color(self.controls,changed,script)
+        np.testing.assert_array_equal(out[:,:2],changed[:,:2])
+        np.testing.assert_array_equal(out[~script.vowels,ac.ENV],changed[~script.vowels,ac.ENV])
+        np.testing.assert_allclose(out[script.vowels,ac.ENV],self.controls[script.vowels,ac.ENV],atol=1.e-6)
+        np.testing.assert_allclose(np.exp(out[:,ac.BANDS]*10.).sum(1),
+                                   np.exp(out[:,ac.LEVEL]*10.),rtol=5.e-6,atol=1.e-10)
 
     def test_consonant_weights_only_roundtrip(self):
         with tempfile.TemporaryDirectory() as p:

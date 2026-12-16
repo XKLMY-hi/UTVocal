@@ -14,7 +14,7 @@ from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, sequence, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu, storage
+from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu, storage, syllables
 
 
 class RelativePitch:
@@ -54,10 +54,13 @@ class Engine:
         self.anchor = anchor
         self.metadata = pair.metadata
         self.balance = self.metadata.get("band_balance","none")
+        self.syllables = self.metadata.get("syllables","standard")
         self.proof = dict(field=self.metadata["sha256"][artifact.FIELD],
                           timing=storage.digest([self.timing.weights.tolist(),self.timing.medians.tolist()]),
                           tuner=self.metadata["sha256"][artifact.WEIGHTS])
         self.projection = ja.Projection(pair.field)
+        if isinstance(self.timing,syllables.Clock):
+            self.proof["timing"] = storage.digest(["compact-v1",self.proof["timing"]])
         self.set_profile(profile)
 
     def set_profile(self,profile=None):
@@ -128,6 +131,8 @@ class Engine:
         if self.attacks is not None:
             level = self.metadata["diction"]["amount"]
             changed = diction.apply(self.attacks,p,items,marks,plan,level)
+            if self.syllables in ("color","compact"):
+                changed = syllables.color(p,changed,seq)
             if np.any(seq.state==sequence.BREATH):
                 mask = seq.state==sequence.BREATH
                 changed[mask] = p[mask]

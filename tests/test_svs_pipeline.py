@@ -178,6 +178,22 @@ class Pipeline(unittest.TestCase):
         np.testing.assert_array_equal(second.plan.pitch,changed["cents_from_A4"])
         np.testing.assert_array_equal(second.controls[:,keep],first.controls[:,keep])
         self.assertTrue(np.isfinite(voice.synthesize(second)).all())
+        joined = self.root/"connected"
+        with self.assertRaises(ValueError):
+            artifact.export(self.out/"wave",self.out/"score",joined,**opts,syllable_mode="compact")
+        artifact.export(self.out/"wave",self.out/"score",joined,**opts,
+                        diction_model=attacks,syllable_mode="compact")
+        refined = Engine(joined)
+        self.assertEqual(refined.metadata["format"],artifact.CONNECTED)
+        self.assertNotEqual(voice.proof["timing"],refined.proof["timing"])
+        with self.assertRaises(ValueError):
+            refined.prepare(self.sheet,preview)
+        refreshed = refined.preview(self.sheet)
+        left = refined.prepare(self.sheet,refreshed)
+        edited = dict(refreshed,cents_from_A4=(left.plan.pitch-75.).tolist())
+        right = refined.prepare(self.sheet,edited)
+        np.testing.assert_array_equal(left.controls[:,keep],right.controls[:,keep])
+        self.assertTrue(np.isfinite(refined.synthesize(right)).all())
         training.atomic(folder/"report.json",dict(report,selected=3))
         with self.assertRaises(ValueError):
             ip.selected(folder)

@@ -9,7 +9,7 @@ from .. import expression, score_commands
 from ..__main__ import export_wave,peak_dbfs
 from ..joint import options,onset_import,render
 from ..score import read_ust
-from . import artifact,balance,checks,fixture,interpretation,precision,training
+from . import artifact,balance,checks,fixture,interpretation,precision,syllables,training
 from .runtime import Engine
 
 
@@ -49,6 +49,8 @@ def parser():
     save.add_argument("--accent-amount",type=float,help="Fraction of predicted gain to apply in (0,1]")
     save.add_argument("--diction-model",type=Path,help="Validated phone-aligned consonant predictor")
     save.add_argument("--diction-amount",type=float,help="Fraction of the aligned attack to use in (0,1]")
+    save.add_argument("--syllables",choices=syllables.MODES,default="standard",
+                      help="Keep the vowel color across consonants and optionally shorten early closures")
     save.add_argument("--expression-law",choices=("original","balanced"),default="original",
                       help="Balance pressure over the lowest pair of harmonics and shape breath noise")
     save.add_argument("--cadence",choices=interpretation.CADENCES,default="original",
@@ -136,7 +138,7 @@ def main(argv=None):
                                   amounts=Amounts(**values) if values else None,breath=a.breath_model,
                                   band_balance=a.band_balance,accent_model=a.accent_model,
                                   accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence,
-                                  diction_model=a.diction_model,diction_amount=a.diction_amount)
+                                  diction_model=a.diction_model,diction_amount=a.diction_amount,syllable_mode=a.syllables)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)
