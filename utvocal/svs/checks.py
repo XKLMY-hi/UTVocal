@@ -43,7 +43,7 @@ def system(device,precision,location):
     report.update(precision=selected,free_disk_gib=shutil.disk_usage(directory).free/2**30)
     if dev.type=="cuda":
         free,_ = torch.cuda.mem_get_info(dev)
-        report.update(free_mib=free/2**20,native_bf16=torch.cuda.is_bf16_supported(including_emulation=False),
+        report.update(free_mib=free/2**20,native_bf16=training.native_bf16(dev),
                       wheel_architectures=torch.cuda.get_arch_list(),kernels=cuda_probe(dev,selected))
     return report
 

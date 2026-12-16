@@ -57,6 +57,18 @@ class NetworkTests(unittest.TestCase):
         wave.minimum_phase(env).square().mean().backward()
         self.assertTrue(torch.isfinite(env.grad).all())
 
+    def test_volta_and_older_torch_precision_detection(self):
+        dev = torch.device("cuda")
+        with patch.object(torch.cuda,"is_available",return_value=True):
+            with patch.object(torch.cuda,"get_device_capability",return_value=(7,0)):
+                with patch.object(torch.cuda,"is_bf16_supported",side_effect=AssertionError("Volta")):
+                    self.assertEqual(training.precision(dev,"auto"),"fp32")
+                    with self.assertRaises(ValueError):
+                        training.precision(dev,"bf16")
+            with patch.object(torch.cuda,"get_device_capability",return_value=(8,0)):
+                with patch.object(torch.cuda,"is_bf16_supported",lambda:True):
+                    self.assertEqual(training.precision(dev,"auto"),"bf16")
+
     def test_measured_pitch_never_used_as_carrier(self):
         _,_,data = fixture.utterance(0,0)
         g = wave.Generator(checks.recipe("fixture").generator).eval()

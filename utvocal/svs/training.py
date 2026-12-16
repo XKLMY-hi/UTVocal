@@ -72,10 +72,21 @@ def seed(value):
     np.random.seed(value%(2**32))
 
 
+def native_bf16(device):
+    # PyTorch 2.3 has no including_emulation switch. On Volta reject BF16
+    # before any emulation or allocation, regardless of the wheel version.
+    if device.type!="cuda" or torch.cuda.get_device_capability(device)[0]<8:
+        return False
+    try:
+        return torch.cuda.is_bf16_supported(including_emulation=False)
+    except TypeError:
+        return torch.cuda.is_bf16_supported()
+
+
 def precision(device,requested):
     if device.type=="cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA not available")
-    available = device.type=="cuda" and torch.cuda.is_bf16_supported(including_emulation=False)
+    available = native_bf16(device)
     if requested=="auto":
         return "bf16" if available else "fp32"
     if requested not in ("fp32","bf16") or requested=="bf16" and not available:
