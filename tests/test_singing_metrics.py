@@ -148,6 +148,21 @@ class SingingTests(unittest.TestCase):
         self.assertEqual(b["correct"],0)
         self.assertEqual(phr.combine([a,b])["windows"],8)
 
+    def test_shared_post_gain_uses_rendered_audio_without_moving_pitch(self):
+        from experiments import svs_exchange as ex
+        marks = np.asarray([[0,0],[SR-2400,SR],[6*SR-2400,6*SR]])
+        x = (.06*np.sin(2.*np.pi*260*np.arange(self.s.samples)/SR)).astype(np.float32)
+        frames = np.zeros((len(x)//HOP,ac.CHANNELS),np.float32)
+        frames[:,ac.LEVEL] = -.6
+        goals = np.array([[-12.]*5,[18.]*5,[0.]*5])
+        y = ex.adjust(x,frames,self.items,marks,goals,1.)
+        self.assertEqual(x.shape,y.shape)
+        np.testing.assert_array_equal(np.signbit(x),np.signbit(y))
+        self.assertLess(float(np.std(y[:SR//2])),float(np.std(x[:SR//2])))
+        self.assertGreater(float(np.std(y[SR:SR*3//2])),float(np.std(x[SR:SR*3//2])))
+        self.assertLessEqual(float(abs(y).max()),.06*10.**(8./20)+1.e-6)
+        np.testing.assert_array_equal(ex.adjust(x,frames,self.items,marks,goals,0.),x)
+
     def test_vibrato_metric_rejects_slides_and_ignores_phase_or_key(self):
         t = np.arange(.64,step=.01)
         glide = t*250.-70.
