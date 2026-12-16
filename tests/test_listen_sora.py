@@ -74,3 +74,28 @@ class ListeningTests(unittest.TestCase):
         signals["units"] = self.x
         with self.assertRaises(ValueError):
             demo.player(self.root/"incomplete.html",song,pitch,signals)
+
+    def test_svs_player_uses_private_local_pcm_and_the_correct_pitch_per_condition(self):
+        from experiments import svs_listen as svs
+        sheet = score.read_ust(iso.ROOT/iso.FILES["score"])
+        items = svs.NEURAL|svs.CLASSIC
+        tracks = {k:(self.x/(i+1),np.full(1000,i-600.)) for i,k in enumerate(items)}
+        path = self.root/"svs.html"
+        svs.player(path,sheet,tracks)
+        page = path.read_text("utf8")
+        data = json.loads(page.split('id="payload" type="application/json">')[1].split("</script>")[0])
+        self.assertEqual(data["encoding"],"f32le")
+        self.assertEqual(len(data["pairs"]),len(svs.PAIRS))
+        self.assertNotIn("fetch(",page)
+        self.assertNotIn(str(self.root),page)
+        for row in data["tracks"]:
+            audio,pitch = tracks[row["id"]]
+            np.testing.assert_array_equal(np.frombuffer(base64.b64decode(row["pcm"]),"<f4"),audio)
+            np.testing.assert_array_equal(row["pitch"],pitch)
+        for (_,i,j),(_,left,right) in zip(data["pairs"],svs.PAIRS,strict=True):
+            self.assertEqual((data["tracks"][i]["id"],data["tracks"][j]["id"]),(left,right))
+        for bad in (dict(tracks,auto=(self.x[:-1],pitch)),dict(tracks,auto=(self.x,pitch*np.nan)),
+                    dict(tracks,original=(self.x,pitch)),{k:v for k,v in tracks.items() if k!="utau-shared"}):
+            with self.assertRaises(ValueError):
+                svs.player(self.root/"bad.html",sheet,bad)
+        self.assertFalse((self.root/"bad.html").exists())

@@ -6,7 +6,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>UTVocal · そらにひびくうた</title>
 <style>
-:root{color-scheme:light dark;--paper:light-dark(#f4f5f7,#16191f);--panel:light-dark(white,#1e232b);--text:light-dark(#151f31,#edf1fb);--sub:light-dark(#576173,#b1bbce);--line:light-dark(#d4dbe4,#394151);--accent:light-dark(#175daf,#86beff);--mark:light-dark(#a84216,#ffae82);--tint:color-mix(in srgb,var(--accent) 11%,var(--panel))}
+:root{color-scheme:light dark;--paper:#f4f5f7;--panel:#fff;--text:#151f31;--sub:#576173;--line:#d4dbe4;--accent:#175daf;--mark:#a84216;--tint:#e5effb}
+@media(prefers-color-scheme:dark){:root{--paper:#16191f;--panel:#1e232b;--text:#edf1fb;--sub:#b1bbce;--line:#394151;--accent:#86beff;--mark:#ffae82;--tint:#29384b}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--text);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
 main{max-width:880px;padding:clamp(14px,4vw,36px);margin:3vh auto 0}
@@ -18,7 +19,11 @@ small,.sub{color:var(--sub);font-size:13px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(12px,3vw,24px);margin:18px 0 12px}
 #tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:9px;margin:16px 0 12px}
 button{font:inherit;cursor:pointer;border:1px solid var(--line);color:inherit;background:var(--panel);border-radius:10px;min-height:45px;padding:8px 16px;font-weight:550}
-button:hover{border-color:var(--accent)}
+button:hover,select:hover{border-color:var(--accent)}
+[hidden]{display:none!important}
+#audition{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0;padding-top:14px;border-top:1px solid var(--line)}
+#audition select{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--panel);color:var(--text);font:inherit;max-width:100%;min-height:44px;flex:auto}
+#audition label{font-size:14px;font-weight:600}
 button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent)}
 button.primary{background:var(--accent);color:var(--panel);border-color:var(--accent);min-width:100px}
 #tracks button{text-align:left;display:flex;gap:9px;align-items:center}
@@ -56,7 +61,13 @@ a{color:var(--accent)}
 </div>
 <canvas id="roll" role="img" aria-label="八个音符和输入音高曲线，拖动下方进度条可定位"></canvas>
 <input id="position" type="range" min="0" max="5" value="0" step=".005" aria-label="播放位置">
-<div class="row sub" id="legend"><span><i class="key"></i>输入音高</span><span>切换版本时保留播放位置</span></div>
+<div class="row sub" id="legend"><span id="pitchLabel"><i class="key"></i>输入音高</span><span>切换版本时保留播放位置</span></div>
+<div id="audition" hidden>
+<label for="pair">对照试听</label>
+<select id="pair"><option value="-1">显示全部版本</option></select>
+<button id="reveal" type="button" hidden>揭晓</button>
+<button id="shuffle" type="button" hidden>重新打乱</button>
+</div>
 <div id="tracks" role="group" aria-label="切换合成版本"></div>
 <p class="explain" id="description" aria-live="polite"></p>
 <div class="sub" id="info"></div>
@@ -69,7 +80,7 @@ a{color:var(--accent)}
 "use strict";
 const $ = id => document.getElementById(id);
 const data = JSON.parse($("payload").textContent);
-const labels = {
+const labels = data.labels || {
  auto:["生成 · 自动调教","用乐谱、五元音参数和个人辅音特征生成歌声。音高由模型预测，未叠加表情。"],
  expression:["生成 · 带表情","沿用自动调教的音高，加入五条表情及强声、气声谱形、粗糙纹理。"],
  flat:["生成 · 直音","保持同一音色和发音时序，音高固定在每个音符的谱面值。"],
@@ -78,6 +89,7 @@ const labels = {
  original:["原版 UTAU","使用原版 resampler 和 wavtool，接收同一条自动音高。44.1 kHz 输出已转换为 48 kHz。"]
 };
 let ac=null, buffers=[], nodes=[], current=0, offset=0, origin=0, playing=false, ticket=0, pending=0;
+let slots=data.tracks.map((_,i)=>i), blind=false;
 const roll=$("roll"), pos=$("position"), loop=$("repeat"), dur=5;
 const clamp=x=>Math.min(dur,Math.max(0,x));
 function position(){
@@ -94,7 +106,7 @@ function draw(at){
   c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,width,height);
   const css=getComputedStyle(document.documentElement);
   const color=key=>css.getPropertyValue("--"+key).trim();
-  const x=t=>t/dur*width, y=m=>height-22-(m-60)*(height-48)/9;
+  const x=t=>t/dur*width, y=m=>height-22-(m-60)*(height-51)/9;
   c.strokeStyle=color("line");c.lineWidth=1;
   for(let m=60;m<=69;m+=3){c.beginPath();c.moveTo(0,y(m));c.lineTo(width,y(m));c.stroke()}
   for(let i=1;i<dur;i++){c.beginPath();c.moveTo(x(i),4);c.lineTo(x(i),height-6);c.stroke()}
@@ -106,8 +118,9 @@ function draw(at){
   c.strokeStyle=color("accent");c.lineWidth=2;c.beginPath();
   const flat=data.tracks[current].id==="flat";
   let connected=false;
-  data.pitch.forEach((v,i)=>{
-    const t=(i+.5)*dur/data.pitch.length;
+  const pitch=data.tracks[current].pitch || data.pitch;
+  if(!blind)pitch.forEach((v,i)=>{
+    const t=(i+.5)*dur/pitch.length;
     const n=data.notes.find(note=>t>=note[2]&&t<note[3]);
     if(!n){connected=false;return}
     const h=flat?n[1]:69+v/100;
@@ -126,15 +139,18 @@ function paint(){
   }
 }
 function select(i){
-  if(i<0||i>=data.tracks.length)return;
-  current=i;
-  const track=data.tracks[i];
+  if(i<0||i>=slots.length)return;
+  current=slots[i];
+  const track=data.tracks[current];
   Array.from($("tracks").children).forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
-  $("description").textContent=labels[track.id][1];
-  $("info").textContent="整句 RMS 匹配，播放增益 "+(track.gain>0?"+":"")+track.gain.toFixed(2)+" dB · 数字键切换，空格播放或暂停";
+  $("description").textContent=blind?"正在试听 "+(i===0?"A":"B")+"。两个版本顺序随机，曲线与名称已隐藏。":labels[track.id][1];
+  const gain=track.gain===undefined?"":"，播放增益 "+(track.gain>0?"+":"")+track.gain.toFixed(2)+" dB";
+  $("info").textContent="整句 RMS 匹配"+gain+" · 数字键切换，空格播放或暂停";
   if(playing)nodes.forEach(({gain},k)=>{
     const vol=gain.gain,now=ac.currentTime;
-    vol.cancelScheduledValues(now);vol.setValueAtTime(vol.value,now);vol.linearRampToValueAtTime(k===i?1:0,now+.012);
+    if(vol.cancelAndHoldAtTime)vol.cancelAndHoldAtTime(now);
+    else{const value=vol.value;vol.cancelScheduledValues(now);vol.setValueAtTime(value,now)}
+    vol.linearRampToValueAtTime(k===current?1:0,now+.012);
   });
   paint();
 }
@@ -164,6 +180,12 @@ async function toggle(){
     await ac.resume();
     if(id!==pending)return;
     if(!buffers.length)buffers=data.tracks.map(t=>{
+      if(data.encoding==="f32le"){
+        const bytes=Uint8Array.from(atob(t.pcm),v=>v.charCodeAt(0));
+        const view=new DataView(bytes.buffer),b=ac.createBuffer(1,bytes.length/4,data.rate),x=b.getChannelData(0);
+        for(let j=0;j<x.length;j++)x[j]=view.getFloat32(4*j,true);
+        return b;
+      }
       const bytes=atob(t.pcm),b=ac.createBuffer(1,bytes.length/2,data.rate),x=b.getChannelData(0);
       for(let j=0;j<x.length;j++)x[j]=((bytes.charCodeAt(2*j)|(bytes.charCodeAt(2*j+1)<<8))<<16>>16)/32768;
       return b;
@@ -184,21 +206,43 @@ roll.onclick=e=>seek(dur*(e.clientX-roll.getBoundingClientRect().left)/roll.clie
 loop.onchange=()=>{
   if(playing){offset=(offset+Math.max(0,ac.currentTime-origin))%dur;schedule()}
 };
-data.tracks.forEach((track,i)=>{
-  const b=document.createElement("button"),k=document.createElement("kbd");
-  b.type="button";k.textContent=String(i+1);b.append(k,document.createTextNode(labels[track.id][0]));
-  b.onclick=()=>select(i);$("tracks").append(b);
-});
+function choices(index){
+  $("tracks").replaceChildren();
+  $("pitchLabel").hidden=blind;
+  $("reveal").hidden=!blind;
+  $("shuffle").hidden=$("pair").value==="-1";
+  slots.forEach((j,i)=>{
+    const b=document.createElement("button"),k=document.createElement("kbd");
+    const prefix=$("pair").value==="-1"?"":(i===0?"A":"B");
+    const name=blind?prefix:(prefix?prefix+" · ":"")+labels[data.tracks[j].id][0];
+    b.type="button";k.textContent=String(i+1);b.append(k,document.createTextNode(name));
+    b.onclick=()=>select(i);$("tracks").append(b);
+  });
+  select(index);
+}
+function mix(){
+  const pair=Number($("pair").value);
+  blind=pair>=0;
+  slots=blind?data.pairs[pair].slice(1):data.tracks.map((_,i)=>i);
+  if(blind&&(crypto.getRandomValues(new Uint8Array(1))[0]&1))slots.reverse();
+  choices(0);
+}
+if(data.pairs){
+  $("audition").hidden=false;
+  data.pairs.forEach(([label],i)=>$("pair").add(new Option("盲听 · "+label,String(i))));
+  $("pair").onchange=mix;$("shuffle").onclick=mix;
+  $("reveal").onclick=()=>{blind=false;choices(slots.indexOf(current))};
+}
 document.addEventListener("keydown",e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
-  if(/^[1-6]$/.test(e.key)){select(Number(e.key)-1);return}
+  if(e.altKey||e.ctrlKey||e.metaKey||e.repeat||e.target.tagName==="SELECT")return;
+  if(/^[1-9]$/.test(e.key)){select(Number(e.key)-1);return}
   if(e.code==="Space"&&(e.target.closest("#tracks")||!["INPUT","BUTTON","A"].includes(e.target.tagName))){
     e.preventDefault();toggle();
   }
 });
 window.addEventListener("pagehide",pause);
 new ResizeObserver(paint).observe(roll);matchMedia("(prefers-color-scheme:dark)").addEventListener("change",paint);
-select(0);
+choices(0);
 </script>
 </body>
 </html>
