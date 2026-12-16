@@ -18,7 +18,7 @@ import torch
 
 from experiments import check_acoustic as chk, performance_data as songs, train_acoustic as train
 from experiments.fit_attacks import attacks
-from utvocal import acoustic as am, analysis_v2 as ac, performance as perf
+from utvocal import acoustic as am, analysis_v2 as ac, code_texture, performance as perf
 from utvocal.dsp import HOP, SR
 from utvocal.provenance import sha256
 from utvocal.runtime_v2 import V2Codec
@@ -181,6 +181,12 @@ def audit(args):
             or not np.array_equal(frame.prior.table, temporal.prior.table)):
         raise ValueError("Compare priors with the same training set, timing and feature versions")
     codec = V2Codec(args.checkpoint, args.device) if args.render else None
+    textures = {}
+    if codec is not None:
+        for k in args.textures:
+            path = (args.flow if k.startswith("flow") else
+                    args.gaussian if k in ("mean", "gaussian") else None)
+            textures[k] = code_texture.load(codec, k, path)
     records = {}
     for song in songs.read(args.data, args.split):
         items = attacks(song).items
@@ -198,8 +204,8 @@ def audit(args):
             p = candidate_frames(name, f, t, b, plan)
             values[name] = evaluate(p)
             if name in args.render:
-                for texture in args.textures:
-                    y = perf.synthesize(codec, replace(prediction, controls=p), kind=texture)
+                for texture, generator in textures.items():
+                    y = perf.synthesize(codec, replace(prediction, controls=p), kind=generator)
                     pitch = pitch_outcomes(y, row, items, plan)
                     observed = ac.analyze(y, version=ac.REFINED)
                     values[name+"/"+texture] = dict(**evaluate(observed), pitch=pitch, peak=float(abs(y).max()))
@@ -208,6 +214,8 @@ def audit(args):
     return dict(split=args.split, train_counts=gallery.sizes.tolist(), frames=sha256(args.frame),
                 temporal=sha256(args.temporal), provenance=frame.proof, device=args.device,
                 checkpoint=codec.checkpoint if codec else None, torch=str(torch.__version__),
+                predictors={k:v.fingerprint for k, v in textures.items() if isinstance(v, code_texture.Generated)},
+                texture_code=sha256(Path(code_texture.__file__)),
                 numpy=np.__version__, threads=torch.get_num_threads(), summary=summary(records),
                 songs=records, script=sha256(Path(__file__)), meter=sha256(Path(chk.__file__)),
                 performance=sha256(Path(perf.__file__)))
@@ -223,11 +231,15 @@ if __name__ == "__main__":
     parser.add_argument("--split", choices=("valid", "test"), default="valid")
     parser.add_argument("--arms", nargs="+", choices=ARMS, default=ARMS)
     parser.add_argument("--render", nargs="+", choices=ARMS, default=[])
-    parser.add_argument("--textures", nargs="+", choices=("zero", "noise"), default=["noise"])
+    parser.add_argument("--textures", nargs="+", choices=code_texture.CHOICES, default=["noise"])
+    parser.add_argument("--gaussian", type=Path)
+    parser.add_argument("--flow", type=Path)
     a = parser.parse_args()
     if (a.out.exists() or a.out.resolve().is_relative_to(a.data.resolve()) or a.threads < 1
             or not set(a.render).issubset(a.arms) or (a.render and not a.checkpoint)
-            or any(len(set(x)) != len(x) for x in (a.render, a.arms, a.textures))):
+            or any(len(set(x)) != len(x) for x in (a.render, a.arms, a.textures))
+            or bool(a.gaussian) != any(x in ("mean", "gaussian") for x in a.textures)
+            or bool(a.flow) != any(x.startswith("flow") for x in a.textures)):
         parser.error("Use distinct cases, fresh output and a matching checkpoint for waveform evaluation")
     torch.set_num_threads(a.threads)
     report = audit(a)
