@@ -111,13 +111,13 @@ class Expression:
             raise ValueError("Incompatible expression format or score")
         return cls.compile(score,lead,data["curves"])
 
-    def validate(self,phrase,mode):
+    def validate(self,phrase,mode,*,material_effects=False):
         from .score import Score
         score = Score(tuple(u.note for u in phrase.units),phrase.samples-phrase.lead)
         if ((self.samples,self.lead)!=(phrase.samples,phrase.lead) or score_key(score)!=self.score_sha256):
             raise ValueError("Expression timeline no longer matches the score")
-        if mode=="material" and np.delete(self.values,EFFORT,axis=1).any():
-            raise ValueError("Unpitched material currently supports effort only")
+        if mode=="material" and not material_effects and np.delete(self.values,EFFORT,axis=1).any():
+            raise ValueError("Only effort is enabled for unpitched material without --material-effects")
 
     def for_unit(self,unit,positions,device):
         """Positions are fractional indices on the global frame-center grid."""

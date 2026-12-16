@@ -135,7 +135,8 @@ def score_command(args, parser):
     if args.device == "cuda":
         torch.cuda.synchronize()
     start = time.perf_counter()
-    audio = renderer.render(phrase,pitch,expression=expression,techniques=effects)
+    audio = renderer.render(phrase,pitch,expression=expression,techniques=effects,
+                            material_effects=args.material_effects)
     elapsed = 1000*(time.perf_counter()-start)
     export_wave(dst,audio,args.peak_dbfs)
     print(f"{dst} | {phrase.samples} samples @ {SR} Hz | lead {phrase.lead} | "
@@ -189,6 +190,8 @@ def main(argv=None):
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--expressions",type=Path,help="Five optional expression curves for this score")
+            cmd.add_argument("--material-effects", action="store_true",
+                             help="Opt into non-periodic interpretations of all five curves in material mode")
             cmd.add_argument("--retune-upper",action="store_true",help="V2 pitched voices, also move high harmonics")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")

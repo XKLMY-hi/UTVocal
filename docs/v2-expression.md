@@ -15,7 +15,7 @@ python -m utvocal render data/tyc examples/sora.ust outputs/phrase.wav --checkpo
 
 - 每个轴可给全局常数，或给至少两个严格按时间递增的 `[毫秒, 数值]`。范围 −1 到 +1。时间从谱面零点计算，若有提前辅音可以从实际预留范围内的负时间开始。
 - 每 5 ms 取帧中心做线性插值，再对齐各音符。区间外、空数组和未写的轴为未提供，数值为 0。显式写 0 时保留已提供标记。全中性路径与未传曲线逐采样一致。原始音高和缓存不会被修改。
-- `material` 模式只支持力度。曲线不会把无基频素材强制转换为有调人声。现阶段输入为单独 JSON，未映射各宿主的自定义 Flags。
+- `material` 模式默认只支持力度。可显式选择下文的材质效果。曲线不会把无基频素材强制转换为有调人声。现阶段输入为单独 JSON，未映射各宿主的自定义 Flags。
 
 | 控制 | 对声音的操作 |
 | --- | --- |
@@ -59,4 +59,33 @@ python -m utvocal render data/tyc examples/sora.ust outputs/phrase.wav --checkpo
 $ckpt = "outputs/v2/pilot22_200x64/best.pt"
 python experiments/expression_probe.py --checkpoint $ckpt --retune-upper --vowels outputs/v2/anchor/ksnm.json --device cuda --out outputs/check/express.json
 python experiments/check_phrase.py data/tyc --checkpoint $ckpt --metrics-only --retune-upper --expressions examples/sora.expression.json --tuner outputs/pitch/nit2/tuner.json --expected-pitch outputs/pitch/nit2/sora.json --device cuda --runs 30 --out outputs/check/expr-cuda
+~~~
+
+## 无固定音高的材质效果
+
+在 `render` 加 `--mode material --material-effects --expressions 文件名`。另外可配合同层[缺音组合](cv-completion.md)。默认的无音高模式仍对力度以外的非零曲线报错，以免把为人声画的曲线直接解释为材质处理。人声模式不能开启这个选项。无音高模式也不接受人声唱法、自动调教、手绘音高或高次谐波移调。
+
+[信号处理](../utvocal/material_effects.py)作用于神经解码后的每个单元，先处理频谱，再调整峰值形态，最后施加力度和起音。处理后的能量尽量跟随编辑前 25 ms 局部均方根，局部增益补偿限于 0.5 到 2 倍。未引入发声器官或周期源。
+
+- 张力调整 750 至 5,450 Hz 之间渐入的高架滤波及短时起音。力度保留原有动态和重音规则。
+- 紧张度映射到瞬态压缩与扩张。正值削弱相对于局部能量过高的峰值，负值强化这些峰值。
+- 性别轴只控制平滑共鸣包络的倾向。固定每个原有复频点的相位，按 ±156 音分的包络偏移量重加权，频点增益限于 0.5 到 2 倍。单一正弦没有相邻频率能量可用于移动共鸣。
+- 气声正端加入跟随原材质包络的宽带噪声，负端压低局部频谱谷底。随机种子由音符位置决定，编辑其他音符不重抽本音噪声。
+
+### 真实无生物声库
+
+[实验](../experiments/material_expression.py)用 [UTAU アンネ・マティコート，project UTAO!，橘王子（電花類。）](v2-corpus.md) 的四类声音。520 个别名折叠为 86 个独立波形区间，按原长度和 OTO 时间分别渲染。使用 8,000 步 V2.1，在两端点各改变一个轴，比较 +1 减 −1 的中位数。测量器用独立的 1,536 点 Hann 窗，分析步长 384 个采样点。亮度为 4.2 至 15 kHz 相对 0.15 至 1.8 kHz 的能量比。峰均比用整段峰值与 RMS 之比。平坦度在 350 Hz 到 16 kHz 内计算，按各窗能量加权。漂移为两端累计能量达到 10% 时相对于中性的较大时间差，列 P95。
+
+| 曲线 | 亮度 dB | RMS dB | 峰均比 dB | 频谱重心 Hz | 平坦度 dB | 漂移 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 张力 | +7.82 | +1.37 | +0.09 | +2,336 | +2.05 | 4.74 |
+| 力度 | +0.53 | +13.38 | +0.64 | +179 | −0.00 | 10.65 |
+| 紧张度 | +0.09 | +0.03 | −5.82 | +49 | +0.25 | 1.82 |
+| 性别轴 | +0.98 | −0.00 | +0.29 | +597 | +1.57 | 0.49 |
+| 气声 | +0.29 | −0.00 | +0.13 | +98 | +0.89 | 0.38 |
+
+每项预定的主指标在 86 个区间上均按预期方向改变，全部 860 次端点检查在内部目标音高升八度后波形逐样点一致。轴间仍有明显联动。例如张力和共鸣变化引起的平坦度差都大于气声本身。力度有四个区间的浮点峰值超过 1，最高 1.429。建议使用 `--peak-dbfs -1`。这些数字只能验证可控的信号变化，未证明无生物音源能生成从未录制的假声或怒音。测试音源只作本机个人研究，未用于训练。
+
+~~~powershell
+python experiments/material_expression.py --archive data/eval-anne.zip --checkpoint outputs/v2/pilot23_200x64/best.pt --device cpu --runs 1 --out outputs/check/material-exp.json
 ~~~

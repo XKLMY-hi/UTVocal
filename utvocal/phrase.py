@@ -173,7 +173,7 @@ class PhraseRenderer:
                  else tuner.predict(units, score.samples, lead))
         return Phrase(units, sources, lead, score.samples+lead, pitch)
 
-    def _render_unit(self,unit,source,pitch,start,expression=None,techniques=None,index=0):
+    def _render_unit(self,unit,source,pitch,start,expression=None,techniques=None,index=0,material_effects=False):
         device = self.codec.device
         duration = unit.end-unit.start
         mapping = time_map(unit, source.samples)
@@ -200,7 +200,11 @@ class PhraseRenderer:
             cue = None if techniques is None else techniques.for_unit(index,unit,frames,controls)
             if cue is not None:
                 controls = cue.condition(controls)
-            audio = self.codec.render(residual,controls,cents,q,upper,gesture=gesture)
+            audio = self.codec.render(residual,controls,cents,q,upper,
+                                      gesture=None if material_effects else gesture)
+            if material_effects and gesture is not None:
+                from .material_effects import apply
+                audio = apply(self.codec.model, audio, gesture)
             if cue is not None:
                 audio = cue.apply(audio)
         else:
@@ -217,17 +221,19 @@ class PhraseRenderer:
         return signal
 
     @torch.inference_mode()
-    def render(self, phrase, pitch=None, *, expression=None, techniques=None):
+    def render(self, phrase, pitch=None, *, expression=None, techniques=None, material_effects=False):
         """Render with the preview or an absolute replacement curve. Never add it twice."""
         pitch = np.asarray(phrase.pitch if pitch is None else pitch, dtype=np.float32)
         if pitch.shape != phrase.pitch.shape or not np.isfinite(pitch).all():
             raise ValueError(f"Expected {len(phrase.pitch)} finite pitch values")
         if pitch.min() < -6900 or pitch.max() > 5800:
             raise ValueError("Target pitch outside MIDI range")
+        if material_effects and (getattr(self.codec, "mode", None) != "material" or expression is None):
+            raise ValueError("Material effects require --mode material and an expression curve")
         if expression is not None:
             if not isinstance(expression,Expression) or not isinstance(self.codec,V2Codec):
                 raise ValueError("Expression curves require V2 and an aligned Expression")
-            expression.validate(phrase,self.codec.mode)
+            expression.validate(phrase,self.codec.mode,material_effects=material_effects)
             if not expression.values.any():
                 expression = None
         if techniques is not None:
@@ -241,7 +247,7 @@ class PhraseRenderer:
         for index, (unit, source) in enumerate(zip(phrase.units, phrase.sources, strict=True)):
             start = unit.start+phrase.lead
             out[start:unit.end+phrase.lead] += self._render_unit(
-                unit,source,pitch,start,expression,techniques,index)
+                unit,source,pitch,start,expression,techniques,index,material_effects)
         signal = out.cpu().numpy()
         if not np.isfinite(signal).all():
             raise ValueError("Nonfinite phrase output")
