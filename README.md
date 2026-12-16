@@ -4,9 +4,12 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 ## 当前进度
 
-V2 已用日语 UTAU 单音、连续音和[零散 WAV](docs/loose.md)验证[五秒 UST 乐句](examples/sora.ust)。当前路径从已有发音提取声学控制、相位和神经残差代码。合成时按乐谱修改时长、音高和[五条表情曲线](docs/v2-expression.md)，生成 48 kHz 单声道波形。音高可以先用[独立预测器](docs/tuning-pilot.md)算好，导出后手工修改。无固定音高的音效另有材质模式。
+已在本地完成 [48 kHz 编解码器首次预训练](docs/pretrain-results.md)，训练至 96,000 步，验证集选中 94,000 步。歌声生成还有单独的音色、发音、音高和声学模型。现阶段有两条可复核的路径。
 
-已在本机用 UTvTU 的 Worldline 做[数值对照](docs/worldline.md)。独立身份表示、未录制音素及唱法生成、编辑器内加载仍在研究。现有结果不能证明人耳判断的音质或演唱表现超越原版。早期 V1 说明见[乐谱合成](docs/phrase.md)、[音高与增益编辑](docs/pitch-control.md)、[声库工具和基础模型](docs/foundation.md)及[本地环境与首轮实验](docs/phase0.md)。
+- **按声库已有采样合成**。日语 CV、VCV 和[零散 WAV](docs/loose.md)可提取声学控制、相位与神经残差，按谱面编辑时长、音高和[五条表情曲线](docs/v2-expression.md)。无固定音高的音效另有材质模式。
+- **根据乐谱生成**。从[少量元音及多音阶参考](docs/register-profile.md)保存本地音色参数，从[谱面预测声学轨迹](docs/score-acoustic.md)，再[生成神经残差和高频周期成分](docs/code-generation.md)。合成时不需要对应音节的录音。两条路径都可[预计算和手动修改音高](docs/tuning-pilot.md)。
+
+用 [UTAU 原版](docs/original-utau.md)和 [UTvTU 的 Worldline](docs/worldline.md)做过数值对照。缺失元音、跨音区身份、假声与怒音、编辑器内加载仍在研究。现有结果不能证明人耳判断的音质或演唱表现超越原版。早期 V1 说明见[乐谱合成](docs/phrase.md)、[音高与增益编辑](docs/pitch-control.md)、[声库工具和基础模型](docs/foundation.md)及[本地环境与首轮实验](docs/phase0.md)。
 
 首轮验证以日语 CV、VCV、零散采样和已有发音设计的无生物音源为主。GPU 档的目标是预处理和音高预测完成后，两秒内生成完整的五秒乐句。CPU 档保留本地离线合成能力。
 
@@ -27,7 +30,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 
 - [离线测试](tests)覆盖 UST 时间轴、CV/VCV 选样、特征缓存、手改音高、编解码、数据集隔离和训练断点续跑。
 - [日语起音与韵腹预测](docs/articulation.md)从谱面导出两组参考时间，供声学模型验证。
-- [换一位歌手演唱同一批曲目](docs/parallel-songs.md)用 26 首配对实唱复核音高与时序，单列两项预测都未见的四份谱面。
+- [22 人独立研究评估](docs/kodoku.md)分开检查谱面与实唱的调性差异、自动音高、时序及跨歌曲的音色校准。
 - [纯乐谱生成](docs/score-acoustic.md)从日语谱面预测声学轨迹，可导入[孤立元音](docs/bank-transfer.md)补全没有录制的 CV。当前只对韵腹做个人音色校正。
 - [两位歌手的同谱复核](docs/parallel-songs.md)分别检查自动音高、时序和短参考校准的迁移效果。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
