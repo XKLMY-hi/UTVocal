@@ -96,8 +96,50 @@ class WaveTask:
         self.models = dict(wave=self.net,critics=self.critics,average=self.average)
         self.optimizers = {k:precision.adam(model,device,self.cfg.lr,(.8,.99))
                            for k,model in (("wave",self.net),("critics",self.critics))}
+        # Replaying the training graph is useful only for a complete CUDA
+        # batch with constant sizes. Accumulation and the CPU keep eager mode.
+        self.use_graph = (device.type=="cuda" and self.micro==self.cfg.batch
+                          and torch.cuda.get_device_capability(device)[0]>=7)
+        self.graph = None
+        self.warm = 0
         self.info = dict(generator=parameters(self.net),discriminators=parameters(self.critics),
-                         validation_windows=len(self.panel))
+                         validation_windows=len(self.panel),cuda_graph=self.use_graph)
+
+    def gradients(self,audio,p,noise,phase,stage,active,n):
+        # Augmentation preserves the original pitch column exactly.
+        fake = self.net(p,p[...,ac.PITCH:ac.PITCH+1],noise,phase,kind=self.kind)
+        metrics = self.objective(fake,audio)
+        loss = metrics["spectral"]
+        if active:
+            # Both networks see the same generator snapshot throughout an
+            # effective batch. Critic gradients accumulate only on detached audio.
+            self.critics.requires_grad_(True)
+            d,ref = self.critics.objective(audio,fake,kind=self.kind,save_reference=True)
+            self.scaler.scale(d/n).backward()
+            self.critics.requires_grad_(False)
+            match = self.critics.match(audio,fake,kind=self.kind,reference=ref)
+            del ref
+            loss = loss+stage*(.08*match["adversarial"]+.25*match["features"])
+            metrics.update(match,critic=d.detach())
+        self.scaler.scale(loss/n).backward()
+        return {k:v.detach()/n for k,v in dict(metrics,loss=loss).items()}
+
+    def replay(self,args):
+        """Capture only forward and backward. Keep draws, LR, clipping, scaler
+        decisions, the two optimizers and EMA outside the fixed graph.
+        """
+        if self.graph is None:
+            self.graph = torch.cuda.CUDAGraph()
+            self.static = args
+            # With grads set to None at capture, replay overwrites the same
+            # buffers. Never zero them by detaching those buffers afterwards.
+            with torch.cuda.graph(self.graph):
+                self.result = self.gradients(*self.static,True,1)
+        else:
+            for buffer,src in zip(self.static,args,strict=True):
+                buffer.copy_(src)
+        self.graph.replay()
+        return self.result
 
     def step(self,i):
         self.net.train()
@@ -106,9 +148,13 @@ class WaveTask:
         rate = self.cfg.rate(i)
         active = i>=self.recipe.critic_start
         stage = min(1.,max(0.,(i-self.recipe.critic_start+1)/self.recipe.critic_ramp))
+        capture = active and self.use_graph and self.warm>=4
+        if self.graph is not None and not capture:
+            raise ValueError("Do not roll a captured batch back to an earlier training phase")
         for optimizer in (opt,crit):
             optimizer.param_groups[0]["lr"] = rate
-            optimizer.zero_grad(set_to_none=True)
+            if self.graph is None:
+                optimizer.zero_grad(set_to_none=True)
         selected = list(self.train.select(i,self.cfg.batch))
         total = defaultdict(float)
         n = self.cfg.batch//self.micro
@@ -116,29 +162,22 @@ class WaveTask:
             audio,p = self.train.batch(selected[start:start+self.micro],self.device)
             g = generator(self.device,self.recipe.seed,i,start)
             control = augmentation(p,g)
-            fake = self.net(control,p[...,ac.PITCH:ac.PITCH+1],*wave.random_sources(p,g,training=True),
-                            kind=self.kind)
-            metrics = self.objective(fake,audio)
-            loss = metrics["spectral"]
-            if active:
-                # Both networks see the same generator snapshot throughout an
-                # effective batch. Critic gradients accumulate only on detached audio.
-                self.critics.requires_grad_(True)
-                d,ref = self.critics.objective(audio,fake,kind=self.kind,save_reference=True)
-                self.scaler.scale(d/n).backward()
-                self.critics.requires_grad_(False)
-                match = self.critics.match(audio,fake,kind=self.kind,reference=ref)
-                del ref
-                loss = loss+stage*(.08*match["adversarial"]+.25*match["features"])
-                metrics.update(match,critic=d.detach())
-            self.scaler.scale(loss/n).backward()
-            for k,v in dict(metrics,loss=loss).items():
-                total[k] = total[k]+v.detach()/n
+            args = (audio,control,*wave.random_sources(p,g,training=True))
+            if capture:
+                # The ramp must keep changing after capture. A Python float
+                # here would silently freeze the adversarial contribution.
+                metrics = self.replay((*args,torch.tensor(stage,device=self.device)))
+            else:
+                metrics = self.gradients(*args,stage,active,n)
+            for k,v in metrics.items():
+                total[k] = total[k]+v
         updates = [("generator_grad",self.net,opt,5.)]
         if active:
             updates.append(("critic_grad",self.critics,crit,5.))
         total.update(precision.finish(self.scaler,updates))
         ema(self.average,self.net,i)
+        if active:
+            self.warm += 1
         return dict(total,lr=rate,adversarial_fraction=stage)
 
     @torch.inference_mode()

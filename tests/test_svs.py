@@ -207,6 +207,32 @@ class CorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sd.timing([self.store.rows[6]])
 
+    @unittest.skipUnless(torch.cuda.is_available() and torch.cuda.get_device_capability()[0]>=7,
+                         "Needs Volta or newer for mixed-precision CUDA replay")
+    def test_cuda_graph_tracks_crops_ramp_gradients_and_dynamic_scaling(self):
+        r = checks.recipe("fixture")
+        r = replace(r,wave=replace(r.wave,steps=16),critic_ramp=10)
+        def task(capture):
+            training.seed(r.seed)
+            m = wave_task.WaveTask(self.store,r,torch.device("cuda"),"fp16",r.wave.batch)
+            self.assertTrue(m.use_graph)
+            m.use_graph = capture
+            m.scaler = torch.amp.GradScaler("cuda",init_scale=8.,growth_interval=3)
+            return m
+        with torch.backends.cudnn.flags(enabled=True,benchmark=False,deterministic=True,allow_tf32=False):
+            eager,fast = task(False),task(True)
+            for i in range(1,14):
+                a,b = eager.step(i),fast.step(i)
+                torch.testing.assert_close(a,b,rtol=1.e-5,atol=1.e-6)
+                self.assertEqual(eager.scaler.state_dict(),fast.scaler.state_dict())
+            self.assertIsNotNone(fast.graph)
+            self.assertIsNone(eager.graph)
+            self.assertGreater(fast.scaler.get_scale(),16.)
+            for name,m in eager.models.items():
+                torch.testing.assert_close(m.state_dict(),fast.models[name].state_dict(),rtol=1.e-5,atol=1.e-6)
+            with self.assertRaises(ValueError):
+                fast.step(1)
+
     def test_score_stage_does_not_open_or_require_waveforms(self):
         import shutil
         isolated = self.path.parent/"controls_only"
