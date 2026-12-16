@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>UTVocal · そらにひびくうた</title>
+<style>
+:root{color-scheme:light dark;--paper:light-dark(#f4f5f7,#16191f);--panel:light-dark(white,#1e232b);--text:light-dark(#151f31,#edf1fb);--sub:light-dark(#576173,#b1bbce);--line:light-dark(#d4dbe4,#394151);--accent:light-dark(#175daf,#86beff);--mark:light-dark(#a84216,#ffae82);--tint:color-mix(in srgb,var(--accent) 11%,var(--panel))}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--text);font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:880px;padding:clamp(14px,4vw,36px);margin:3vh auto 0}
+header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{justify-content:space-between}
+h1{font-size:clamp(22px,4vw,30px);font-weight:630;letter-spacing:.03em;margin:6px 0}
+.brand{letter-spacing:.12em;font-size:13px;color:var(--accent);font-weight:700}
+small,.sub{color:var(--sub);font-size:13px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:clamp(12px,3vw,24px);margin:18px 0 12px}
+#tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:9px;margin:16px 0 12px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);color:inherit;background:var(--panel);border-radius:10px;min-height:45px;padding:8px 16px;font-weight:550}
+button:hover{border-color:var(--accent)}
+button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);color:var(--panel);border-color:var(--accent);min-width:100px}
+#tracks button{text-align:left;display:flex;gap:9px;align-items:center}
+#tracks button::after{content:"";margin-left:auto}
+#tracks [aria-pressed=true]::after{content:"✓"}
+kbd{font-size:13px;font-weight:500;min-width:1.45em;text-align:center;background:var(--paper);color:var(--sub);border-radius:4px}
+#transport{gap:10px;margin:6px 0 15px}
+#readout{font-variant-numeric:tabular-nums;color:var(--sub);margin-left:auto;font-size:14px}
+#roll{position:relative;display:block;width:100%;height:178px;cursor:crosshair;touch-action:pan-y}
+input[type=range]{width:100%;margin:0;height:24px;accent-color:var(--accent);cursor:ew-resize}
+label{display:inline-flex;align-items:center;min-height:44px;gap:5px}
+input[type=checkbox]{accent-color:var(--accent);height:16px;width:16px}
+.explain{min-height:3.2em;margin:0 0 8px}
+#info{color:var(--sub)}
+#warning{color:var(--mark);margin:0}
+footer{padding:10px 3px;color:var(--sub);font-size:13px}
+a{color:var(--accent)}
+#legend{justify-content:space-between;gap:6px;margin:6px 0}
+.key{display:inline-block;background:var(--accent);width:18px;height:3px;vertical-align:middle;margin-right:6px}
+@media(max-width:520px){main{margin-top:0}#tracks{grid-template-columns:1fr 1fr;gap:7px}#tracks button{padding:7px 9px;gap:5px;font-size:14px}kbd{display:none}#readout{margin-left:0}#transport{gap:8px}button.primary{min-width:76px}header{gap:3px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="brand">UTVOCAL</div><h1 lang="ja">そらにひびくうた</h1></div>
+<span class="sub">48 kHz · 单声道 · 5 秒</span>
+</header>
+<section class="panel" aria-label="对比试听">
+<div class="row" id="transport">
+<button id="play" class="primary" type="button">播放</button>
+<button id="start" type="button">回到开头</button>
+<label><input id="repeat" type="checkbox">循环</label>
+<span id="readout">0.00 / 5.00 s</span>
+</div>
+<canvas id="roll" role="img" aria-label="八个音符和输入音高曲线，拖动下方进度条可定位"></canvas>
+<input id="position" type="range" min="0" max="5" value="0" step=".005" aria-label="播放位置">
+<div class="row sub" id="legend"><span><i class="key"></i>输入音高</span><span>切换版本时保留播放位置</span></div>
+<div id="tracks" role="group" aria-label="切换合成版本"></div>
+<p class="explain" id="description" aria-live="polite"></p>
+<div class="sub" id="info"></div>
+<p id="warning" role="alert"></p>
+</section>
+<footer>音色参考使用免费公开的 <a href="https://tyc.rei-yumesaki.net/material/utau/" rel="noreferrer" target="_blank">つくよみちゃんUTAU音源（CV.夢前黎）</a>。全部为合成声音，仅供本机研发试听。</footer>
+</main>
+<script id="payload" type="application/json">__SORA_DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("payload").textContent);
+const labels = {
+ auto:["生成 · 自动调教","用乐谱、五元音参数和个人辅音特征生成歌声。音高由模型预测，未叠加表情。"],
+ expression:["生成 · 带表情","沿用自动调教的音高，加入五条表情及强声、气声谱形、粗糙纹理。"],
+ flat:["生成 · 直音","保持同一音色和发音时序，音高固定在每个音符的谱面值。"],
+ vowels:["生成 · 去辅音参考","保留五元音参数和自动调教，辅音由共享模型预测。"],
+ units:["神经采样重合成","使用声库中实际对应的 VCV 录音，经神经编码、变调和变时再合成。"],
+ original:["原版 UTAU","使用原版 resampler 和 wavtool，接收同一条自动音高。44.1 kHz 输出已转换为 48 kHz。"]
+};
+let ac=null, buffers=[], nodes=[], current=0, offset=0, origin=0, playing=false, ticket=0, pending=0;
+const roll=$("roll"), pos=$("position"), loop=$("repeat"), dur=5;
+const clamp=x=>Math.min(dur,Math.max(0,x));
+function position(){
+  if(!playing)return offset;
+  const at=offset+Math.max(0,ac.currentTime-origin);
+  return loop.checked?at%dur:Math.min(at,dur);
+}
+function draw(at){
+  const width=roll.clientWidth,height=roll.clientHeight,scale=window.devicePixelRatio||1;
+  if(roll.width!==Math.round(width*scale)||roll.height!==Math.round(height*scale)){
+    roll.width=Math.round(width*scale);roll.height=Math.round(height*scale);
+  }
+  const c=roll.getContext("2d");
+  c.setTransform(scale,0,0,scale,0,0);c.clearRect(0,0,width,height);
+  const css=getComputedStyle(document.documentElement);
+  const color=key=>css.getPropertyValue("--"+key).trim();
+  const x=t=>t/dur*width, y=m=>height-22-(m-60)*(height-48)/9;
+  c.strokeStyle=color("line");c.lineWidth=1;
+  for(let m=60;m<=69;m+=3){c.beginPath();c.moveTo(0,y(m));c.lineTo(width,y(m));c.stroke()}
+  for(let i=1;i<dur;i++){c.beginPath();c.moveTo(x(i),4);c.lineTo(x(i),height-6);c.stroke()}
+  c.textAlign="center";c.textBaseline="middle";c.font="13px system-ui";
+  for(const [label,m,a,b] of data.notes){
+    c.fillStyle=color("tint");c.fillRect(x(a),y(m)-7,Math.max(1,x(b-a)-1),14);
+    c.fillStyle=color("text");c.fillText(label,x((a+b)/2),y(m)-16);
+  }
+  c.strokeStyle=color("accent");c.lineWidth=2;c.beginPath();
+  const flat=data.tracks[current].id==="flat";
+  let connected=false;
+  data.pitch.forEach((v,i)=>{
+    const t=(i+.5)*dur/data.pitch.length;
+    const n=data.notes.find(note=>t>=note[2]&&t<note[3]);
+    if(!n){connected=false;return}
+    const h=flat?n[1]:69+v/100;
+    if(connected)c.lineTo(x(t),y(h));else c.moveTo(x(t),y(h));
+    connected=true;
+  });
+  c.stroke();c.fillStyle=color("mark");c.fillRect(Math.min(width-2,x(at)),0,2,height);
+  $("readout").textContent=at.toFixed(2)+" / 5.00 s";pos.value=String(at);
+}
+function paint(){
+  cancelAnimationFrame(ticket);
+  const t=position();draw(t);
+  if(playing){
+    if(t>=dur&&!loop.checked){pause();return}
+    ticket=requestAnimationFrame(paint);
+  }
+}
+function select(i){
+  if(i<0||i>=data.tracks.length)return;
+  current=i;
+  const track=data.tracks[i];
+  Array.from($("tracks").children).forEach((b,k)=>b.setAttribute("aria-pressed",String(k===i)));
+  $("description").textContent=labels[track.id][1];
+  $("info").textContent="整句 RMS 匹配，播放增益 "+(track.gain>0?"+":"")+track.gain.toFixed(2)+" dB · 数字键切换，空格播放或暂停";
+  if(playing)nodes.forEach(({gain},k)=>{
+    const vol=gain.gain,now=ac.currentTime;
+    vol.cancelScheduledValues(now);vol.setValueAtTime(vol.value,now);vol.linearRampToValueAtTime(k===i?1:0,now+.012);
+  });
+  paint();
+}
+function unload(){
+  for(const {node,gain} of nodes){node.stop();node.disconnect();gain.disconnect()}
+  nodes=[];
+}
+function schedule(){
+  unload(); origin=ac.currentTime+.012;
+  nodes=buffers.map((buffer,k)=>{
+    const node=ac.createBufferSource(),gain=ac.createGain();
+    node.buffer=buffer;node.loop=loop.checked;gain.gain.value=k===current?1:0;
+    node.connect(gain);gain.connect(ac.destination);node.start(origin,offset);
+    return {node,gain};
+  });
+  playing=true;$("play").textContent="暂停";paint();
+}
+function pause(){
+  pending++;offset=position();playing=false;unload();$("play").textContent="播放";paint();
+}
+async function toggle(){
+  if(playing){pause();return}
+  const id=++pending;
+  try{
+    $("warning").textContent="";
+    if(!ac)ac=new AudioContext({sampleRate:data.rate});
+    await ac.resume();
+    if(id!==pending)return;
+    if(!buffers.length)buffers=data.tracks.map(t=>{
+      const bytes=atob(t.pcm),b=ac.createBuffer(1,bytes.length/2,data.rate),x=b.getChannelData(0);
+      for(let j=0;j<x.length;j++)x[j]=((bytes.charCodeAt(2*j)|(bytes.charCodeAt(2*j+1)<<8))<<16>>16)/32768;
+      return b;
+    });
+    if(offset>=dur)offset=0;schedule();
+  }catch(e){
+    pause();$("warning").textContent="无法启动本机音频，请直接打开同目录中的 WAV。";
+  }
+}
+function seek(t){
+  offset=clamp(t);
+  if(playing&&offset>=dur){offset=0}
+  if(playing)schedule();else paint();
+}
+$("play").onclick=toggle;$("start").onclick=()=>seek(0);
+pos.oninput=()=>seek(Number(pos.value));
+roll.onclick=e=>seek(dur*(e.clientX-roll.getBoundingClientRect().left)/roll.clientWidth);
+loop.onchange=()=>{
+  if(playing){offset=(offset+Math.max(0,ac.currentTime-origin))%dur;schedule()}
+};
+data.tracks.forEach((track,i)=>{
+  const b=document.createElement("button"),k=document.createElement("kbd");
+  b.type="button";k.textContent=String(i+1);b.append(k,document.createTextNode(labels[track.id][0]));
+  b.onclick=()=>select(i);$("tracks").append(b);
+});
+document.addEventListener("keydown",e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.repeat)return;
+  if(/^[1-6]$/.test(e.key)){select(Number(e.key)-1);return}
+  if(e.code==="Space"&&(e.target.closest("#tracks")||!["INPUT","BUTTON","A"].includes(e.target.tagName))){
+    e.preventDefault();toggle();
+  }
+});
+window.addEventListener("pagehide",pause);
+new ResizeObserver(paint).observe(roll);matchMedia("(prefers-color-scheme:dark)").addEventListener("change",paint);
+select(0);
+</script>
+</body>
+</html>
