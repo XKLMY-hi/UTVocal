@@ -11,10 +11,10 @@ import torch
 from .. import acoustic as am, analysis_v2 as ac, performance as perf, score_commands, tuning
 from ..articulation import from_score
 from ..dsp import HOP,SR
-from ..joint import acoustics as ja, phrasing, render, tract as tr
+from ..joint import acoustics as ja, phrasing, render, sequence, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import accent, artifact, balance, cadence, interpretation as ip, musicianship as mu, storage
+from . import accent, artifact, balance, cadence, diction, interpretation as ip, musicianship as mu, storage
 
 
 class RelativePitch:
@@ -44,6 +44,7 @@ class Engine:
         self.tuner = RelativePitch(self.net.pitch,self.device)
         self.performance = self.breath = None
         self.accent = pair.accent
+        self.attacks = pair.attacks.to(self.device) if pair.attacks is not None else None
         if pair.performance is not None:
             performer = mu.Performer(pair.performance,self.device)
             self.performance = ip.Interpretation(performer,self.tuner,pair.amounts,
@@ -124,6 +125,14 @@ class Engine:
             p = accent.apply(p,items,marks,lead,goal,self.metadata["accent"]["amount"])
         elif "syllable_db" in state:
             raise ValueError("The selected model has no syllable intensity controls")
+        if self.attacks is not None:
+            level = self.metadata["diction"]["amount"]
+            changed = diction.apply(self.attacks,p,items,marks,plan,level)
+            if np.any(seq.state==sequence.BREATH):
+                mask = seq.state==sequence.BREATH
+                changed[mask] = p[mask]
+                changed[1:,ac.ONSET] = np.maximum(np.diff(changed[:,ac.BANDS],axis=0),0.).mean(-1)
+            p = changed
         spans,nuclei = perf.segments(items,marks)
         return perf.Prediction(key,plan,p,spans,nuclei)
 

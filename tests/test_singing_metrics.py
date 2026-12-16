@@ -7,6 +7,8 @@ import numpy as np
 from experiments import svs_score_audio as bench,svs_singing as analysis,svs_phrasing as phr
 from experiments import svs_gestures as gestures,svs_wave_detail as detail
 from experiments import compare_svs_songs as contrast
+from experiments import svs_diction as diction,initial_probe as phone
+from experiments import svs_transfer as transfer
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
 from utvocal.dsp import HOP,SR
 from utvocal.svs import balance,interpretation as ip,musicianship as mu
@@ -17,6 +19,33 @@ class SingingTests(unittest.TestCase):
         self.items = (art.Mora(0,SR,69,"","a"),art.Mora(SR,3*SR//2,74,"k","i"),
                       art.Mora(SR*6,SR*7,69,"m","o"))
         self.s = bench.sheet(self.items)
+
+    def test_diction_uses_written_clock_and_silent_padding(self):
+        marks = np.array([[0,0],[SR-1000,SR+400],[6*SR-700,6*SR+20]])
+        y,w = diction.locations(self.items,marks)
+        np.testing.assert_array_equal(y,[phone.ROWS.index("k"),phone.ROWS.index("m")])
+        np.testing.assert_array_equal(w["beat"],[SR,6*SR])
+        np.testing.assert_array_equal(w["nucleus"],marks[1:,1])
+        p = np.full((40,ac.CHANNELS),.6,np.float32)
+        regions = diction.windows(p,np.array([0,40*HOP]))
+        self.assertLess(regions[0,0,ac.LEVEL],-2.)
+        self.assertLess(regions[1,-1,ac.LEVEL],-2.)
+        self.assertAlmostEqual(float(regions[0,-1,ac.LEVEL]),.6)
+
+    def test_same_evaluation_windows_when_the_key_is_manually_edited(self):
+        s = transfer.test_score(60)
+        self.assertEqual(s.samples%(4*HOP),0)
+        frames = np.zeros((s.samples//HOP,ac.CHANNELS))
+        frames[:,ac.LEVEL] = -.55
+        frames[:,ac.STRENGTH] = 1.
+        frames[:,ac.PITCH] = -600.
+        grid,hits,n = transfer.readout(frames,s,63)
+        self.assertEqual(hits,n)
+        other,errors,count = transfer.readout(frames,s,60)
+        self.assertEqual((errors,count),(0,n))
+        np.testing.assert_array_equal(grid,other)
+        with self.assertRaises(ValueError):
+            transfer.readout(frames[:80],s,60)
 
     def test_exact_clock_and_leap(self):
         parts = list(bench.sections(self.s))

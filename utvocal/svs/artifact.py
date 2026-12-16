@@ -8,7 +8,7 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import accent, balance, config, expressive, interpretation as ip, storage, training
+from . import accent, balance, config, diction, expressive, interpretation as ip, storage, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -19,7 +19,8 @@ WEIGHTS = "networks.pt"
 STAGES = ("wave","score")
 EXPRESSIVE = "utvocal.svs.inference.v2"
 SUNG = "utvocal.svs.inference.v3"
-FORMATS = (training.EXPORT,EXPRESSIVE,SUNG)
+ARTICULATED = "utvocal.svs.inference.v4"
+FORMATS = (training.EXPORT,EXPRESSIVE,SUNG,ARTICULATED)
 
 
 def read_best(folder,stage):
@@ -53,6 +54,7 @@ class Pair:
     amounts: ip.Amounts | None = None
     breath: object = None
     accent: object = None
+    attacks: object = None
 
 
 def checked(state,field,meta):
@@ -63,6 +65,9 @@ def checked(state,field,meta):
     expected = {"wave","score","table","timing","medians"}
     if extended:
         expected.add("performance")
+    if "diction" in meta:
+        expected.add("diction")
+        expected_format = ARTICULATED
     if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
             or ("cadence" in meta and (not extended or meta["cadence"] not in ip.CADENCES[1:]))
@@ -98,14 +103,17 @@ def checked(state,field,meta):
         if amounts.dynamics:
             raise ValueError("Select one source of predicted intensity")
         stress = accent.checked(meta["accent"],meta,clock)
+    attacks = diction.checked(meta["diction"],state["diction"],meta) if "diction" in meta else None
     return Pair(wave,score,field,clock,ja.table_check(state["table"].numpy()),meta,
-                performance,amounts,breath,stress)
+                performance,amounts,breath,stress,attacks)
 
 
 def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
-           accent_model=None,accent_amount=None,expression_law="original",cadence="original"):
+           accent_model=None,accent_amount=None,expression_law="original",cadence="original",
+           diction_model=None,diction_amount=None):
     out = Path(out)
-    if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score,performance) if p is not None):
+    if any(out.resolve().is_relative_to(Path(p).resolve()) for p in
+           (wave,score,performance,diction_model) if p is not None):
         raise ValueError("Use a separate export folder")
     shared,a,vocoder = read_best(wave,"wave")
     other,b,acoustic = read_best(score,"score")
@@ -137,6 +145,12 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
         meta.update(format=SUNG,expression_law=expression_law)
     if cadence!="original":
         meta.update(format=SUNG,cadence=cadence)
+    if diction_model is not None:
+        weight = 1. if diction_amount is None else diction_amount
+        state["diction"],meta["diction"] = diction.selected(diction_model,weight)
+        meta["format"] = ARTICULATED
+    elif diction_amount is not None:
+        raise ValueError("A predicted consonant gain requires a diction model")
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a

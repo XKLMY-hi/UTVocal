@@ -153,6 +153,31 @@ class Pipeline(unittest.TestCase):
             np.testing.assert_array_equal(before.plan.pitch,after.plan.pitch)
             np.testing.assert_array_equal(before.controls[:,ac.ENV],after.controls[:,ac.ENV])
             self.assertTrue(np.isfinite(engine.synthesize(after)).all())
+        from experiments import fit_diction
+        attacks = self.root/"attacks"
+        args = fit_diction.parser().parse_args(["--out",str(attacks),"--steps","3",
+                                              "--interval","2","--width","32","--depth","1"])
+        corpus = training.load_corpus(self.out/"procedure",checks.recipe("fixture"),controls_only=True)
+        try:
+            with redirect_stdout(io.StringIO()):
+                fit_diction.run(args,corpus)
+        finally:
+            corpus.features._mmap.close()
+        training.atomic(source,stress)
+        bundle = self.root/"articulated"
+        artifact.export(self.out/"wave",self.out/"score",bundle,**opts,
+                        diction_model=attacks,diction_amount=.8)
+        voice = Engine(bundle)
+        self.assertEqual(voice.metadata["format"],artifact.ARTICULATED)
+        with self.assertRaises(ValueError):
+            voice.prepare(self.sheet,plan)
+        preview = voice.preview(self.sheet)
+        first = voice.prepare(self.sheet,preview)
+        changed = dict(preview,cents_from_A4=(first.plan.pitch+123.).tolist())
+        second = voice.prepare(self.sheet,changed)
+        np.testing.assert_array_equal(second.plan.pitch,changed["cents_from_A4"])
+        np.testing.assert_array_equal(second.controls[:,keep],first.controls[:,keep])
+        self.assertTrue(np.isfinite(voice.synthesize(second)).all())
         training.atomic(folder/"report.json",dict(report,selected=3))
         with self.assertRaises(ValueError):
             ip.selected(folder)

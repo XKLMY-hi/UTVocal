@@ -47,6 +47,8 @@ def parser():
     save.add_argument("--breath-model",type=Path,help="Validated editable breathing proposals")
     save.add_argument("--accent-model",type=Path,help="Validated score-only syllable intensity predictor")
     save.add_argument("--accent-amount",type=float,help="Fraction of predicted gain to apply in (0,1]")
+    save.add_argument("--diction-model",type=Path,help="Validated phone-aligned consonant predictor")
+    save.add_argument("--diction-amount",type=float,help="Fraction of the aligned attack to use in (0,1]")
     save.add_argument("--expression-law",choices=("original","balanced"),default="original",
                       help="Balance pressure over the lowest pair of harmonics and shape breath noise")
     save.add_argument("--cadence",choices=interpretation.CADENCES,default="original",
@@ -133,7 +135,8 @@ def main(argv=None):
         result = artifact.export(a.wave,a.score,a.out,performance=a.performance,
                                   amounts=Amounts(**values) if values else None,breath=a.breath_model,
                                   band_balance=a.band_balance,accent_model=a.accent_model,
-                                  accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence)
+                                  accent_amount=a.accent_amount,expression_law=a.expression_law,cadence=a.cadence,
+                                  diction_model=a.diction_model,diction_amount=a.diction_amount)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)
