@@ -116,6 +116,11 @@ def score_command(args, parser):
     torch.set_num_threads(4)
     codec = open_codec(args.checkpoint,args.device,pitch_head=args.pitch_head,mode=args.mode,
                        retune_upper=args.retune_upper)
+    if args.recover_motion:
+        from .joint import recovery
+        if args.high_grid != "point":
+            raise ValueError("Use --recover-motion only with the standard harmonic grid")
+        recovery.enable(codec)
     if args.high_grid != "point":
         from .high_grid import configure
         configure(codec, args.high_grid)
@@ -197,6 +202,8 @@ def main(argv=None):
             cmd.add_argument("--material-effects", action="store_true",
                              help="Opt into non-periodic interpretations of all five curves in material mode")
             cmd.add_argument("--retune-upper",action="store_true",help="V2 pitched voices, also move high harmonics")
+            cmd.add_argument("--recover-motion",action="store_true",
+                             help="Compensate smoothing of recorded V2.1 vowel trajectories in auto mode")
             cmd.add_argument("--checkpoint", type=Path, required=True)
             cmd.add_argument("--pitch-head", type=Path, help="Required for V1 only")
             cmd.add_argument("--mode", choices=("auto", "mixed", "material"), default="auto",
