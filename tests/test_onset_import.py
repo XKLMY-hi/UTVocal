@@ -43,7 +43,9 @@ class OnsetImport(TestCase):
         v,unused = collect.collect(self.bank,report,suffix="_G4")
         self.assertEqual(len(v.rows),1)
         self.assertEqual(v.rows[0].evidence,"uo")
-        self.assertEqual(unused["absent"],109)
+        # The inventory now includes てゅ, しぇ, ちぇ and じぇ. Only く and こ
+        # have entries in this layer, covering two of 115 consonant syllables.
+        self.assertEqual(unused["absent"],113)
         report["entries"][1]["wav"] = report["entries"][0]["wav"]
         with self.assertRaisesRegex(ValueError,"shared_source"):
             collect.collect(self.bank,report,suffix="_G4")
