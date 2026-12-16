@@ -46,6 +46,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [同一配音者的声库和两段实唱](docs/paired-voice.md)验证全局与局部音色参数，并逐个替换元音做反查。另见[21 位歌手的完整波形](docs/held-audio.md)和[按孤立元音估计起音](docs/relative-pitch.md)。
 - [同一转写、同一音高下与原版 UTAU 比较](docs/paired-original.md)，在这位配音者的实唱中，神经重合成与纯生成的平均元音谱差较小，[短时变化](docs/paired-motion.md)仍弱于原版。
 - [录音包络的短时补偿](docs/motion-recovery.md)在解码时可用 `render --recover-motion` 选用。对同一录音的变化方向有改善，对另一次演唱的变化方向没有显示出改善。
+- [纯乐谱生成的元音内动态](docs/variation.md)从训练歌中估计不同元音的短时变化。在 21 首测试歌曲上，变化分布更接近实唱，单次生成的变化方向仍难预测。
 - [多音阶个人谱形](docs/register-response.md)检查同一声库随音符变化的音色。部分歌手的高音更准，低音会退步，暂未设为默认。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
 - [试验唱法曲线与完整计时](docs/techniques.md)支持强声、气声谱形和粗糙纹理。另见[真实发声、紧张度与低频保护测试](docs/voice-quality.md)。
