@@ -289,6 +289,22 @@ python experiments/svs_listen.py --model outputs/svs/final/inference --tyc data/
 
 各音轨都是 5 秒、48 kHz、240,000 个单声道浮点采样，整句均方根统一为 0.085，未做逐音节响度归一化。整句电平一致不保证感知响度一致。试听页嵌入的 PCM 与导出文件逐样本一致。五条模型音轨只接收相同的静态音色参数、谱面与控制量，没有检索音节录音。三条原版音轨确实使用声库录音和原版工具。所有试听都来自同一声库，不能代表不同角色的偏好。仅作本机研发，原始声库、模型权重和试听文件没有加入 Git。
 
+### 同谱换声库与末步试听
+
+[换库试听脚本](../experiments/svs_bank_preview.py)用同一首五秒示例曲、同一条自动调教和固定种子比较音色。除了声库导入阶段，只使用静态音色参数。脚本只写出一份 WAV，不保存个人音色参数，也不修改已导出的模型。以下命令从仓库根目录执行，需要自行准备导出模型和有权使用的声库。
+
+~~~powershell
+python experiments/svs_bank_preview.py --model models/first --out outputs/compare/mean.wav
+python experiments/svs_bank_preview.py --model models/first --bank voicebanks/MyBank --out outputs/compare/bank.wav
+python experiments/svs_bank_preview.py --model models/first --bank voicebanks/MyBank --last-wave runs/first/wave/resume.pt --out outputs/compare/final.wav
+~~~
+
+前两条使用已导出的波形网络，分别生成平均音色和指定声库。第三条需要配套的完整波形训练断点，临时载入训练末步的指数移动平均（EMA）参数。首轮实验中这一步是 **120,000**，常规导出自动选中的验证最优是 **83,000**，留出评测使用的则是 **10,000**。三者的乐谱网络和演唱模块保持不变。脚本会检查训练配方、代码指纹、数据分区和训练进度。
+
+对于连续音，先查找 `- あ` 或 `あ` 等独立元音。某个元音缺失或不可用时，再从 `a あ`、`i い` 等同元音连接中寻找稳定片段。同一份录音最多使用一次，遇到重名别名会停止。可用 `--isolated-only` 关闭补充，或重复传入 `--suffix` 指定多层参考。此策略只在该试听脚本启用，常规 `joint-profile` 导入流程保持不变。
+
+本机在四套日语声库上比较了单音、连续音与多音阶参考。其中一套连续音只有 /u/ 能用作独立参考，通过四个同元音连接补齐了另外四列。这里检验的是能否取得参考并按同一调教发声，尚未评价角色相似度。每段均使用整句增益，目标均方根为 0.085，采样峰值上限为 0.87。比较时请保持运行设备一致。
+
 ### 复算主要统计
 
 以下要求本地已有[预训练记录](svs-pretrain.md)、按曲划分的 NIT 和 PJS 谱面与标签、[同配音者对照](paired-original.md)、[辅音探针](initials.md)和本机安装的 UTAU 原版程序。无这些资料时可以直接运行推理包自检。对照程序不会写入用户声库，也不把评测录音传给合成器。每次运行请给报告使用新路径。

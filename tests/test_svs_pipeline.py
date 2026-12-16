@@ -74,6 +74,68 @@ class Pipeline(unittest.TestCase):
             self.assertNotEqual(replay["best"]["step"],0)
             self.assertEqual(self.report["stages"][stage]["resumed"],2)
 
+    def test_bank_preview_uses_distinct_sources_and_only_missing_vcv(self):
+        from experiments import svs_bank_preview as preview
+        bank = self.root/"vcv"
+        bank.mkdir()
+        t = np.arange(24000)/48000.
+        for i in range(3):
+            sf.write(bank/f"{i}.wav", .1*np.sin(2*np.pi*(330+i*55)*t), 48000)
+        # Both i and u point to one recording. The isolated a takes precedence.
+        oto = ("0.wav=- あ_G4,0,80,0,40,10\n1.wav=i い_G4,0,80,0,40,10\n"
+               "1.wav=u う_G4,0,80,0,40,10\n2.wav=a あ_G4,0,80,0,40,10\n")
+        (bank/"oto.ini").write_text(oto,encoding="utf-8-sig")
+        plain = preview.references(bank,["_G4"],isolated_only=True)
+        self.assertEqual([r.vowel for r in plain],["a"])
+        with redirect_stdout(io.StringIO()):
+            refs = preview.references(bank,["_G4"])
+        self.assertEqual([r.vowel for r in refs],["a","i"])
+        self.assertEqual(plain[0].source,refs[0].source)
+        (bank/"oto.ini").write_text(oto+"2.wav=i い_G4,0,80,0,40,10\n",encoding="utf-8-sig")
+        with self.assertRaisesRegex(ValueError,"Ambiguous"):
+            preview.references(bank,["_G4"])
+
+    def test_bank_preview_loads_only_the_matching_final_ema(self):
+        from experiments import svs_bank_preview as preview
+        checkpoint = self.out/"wave"/"resume.pt"
+        state = training.read_state(checkpoint)
+        engine = Engine(self.model)
+        before = engine.preview(self.sheet)
+        with torch.no_grad():
+            for p in engine.wave.parameters():
+                p.zero_()
+        self.assertEqual(preview.last_wave(engine,checkpoint),state["step"])
+        for name,tensor in engine.wave.state_dict().items():
+            self.assertTrue(torch.equal(tensor,state["networks"]["average"][name]))
+        self.assertEqual(before,engine.preview(self.sheet))
+        with self.assertRaisesRegex(ValueError,"wave checkpoint"):
+            preview.last_wave(engine,self.out/"score"/"resume.pt")
+        for key in ("data","partition","code"):
+            modified = deepcopy(state)
+            modified["proof"][key] = "mismatch"
+            with patch.object(training,"read_state",return_value=modified):
+                with self.assertRaisesRegex(ValueError,"wave checkpoint"):
+                    preview.last_wave(engine,checkpoint)
+
+    def test_bank_preview_writes_only_a_fresh_wav(self):
+        from experiments import svs_bank_preview as preview
+        out = self.root/"preview"/"mean.wav"
+        args = ["--model",str(self.model),"--out",str(out)]
+        with redirect_stdout(io.StringIO()):
+            preview.main(args)
+        y,sr = sf.read(out)
+        self.assertEqual((y.shape,sr),((240000,),48000))
+        self.assertTrue(0 < np.max(abs(y)) <= .870001)
+        self.assertEqual(list(out.parent.iterdir()),[out])
+        with patch("sys.stderr",io.StringIO()):
+            with self.assertRaises(SystemExit):
+                preview.main(args)
+            with self.assertRaises(SystemExit):
+                preview.main(args[:-1]+[str(self.model/"bad.wav")])
+            with self.assertRaises(SystemExit):
+                preview.main(args[:-1]+[str(out.parent/"bad.wav"),"--bank",str(out.parent)])
+        np.testing.assert_array_equal(y,sf.read(out)[0])
+
     def test_standalone_performance_keeps_edits_and_no_second_inference(self):
         from dataclasses import asdict
         from utvocal.joint import phrasing
