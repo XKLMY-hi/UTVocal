@@ -117,7 +117,23 @@ def labels(c,p):
     return y,weights
 
 
-def utterances(store,role):
+def edge_prior(c):
+    """Soft prior for uncertain first/last F0 at the boundaries of a sung run.
+
+    Apply only to training labels for the pitch center. Connected transitions,
+    relative effort and vibrato targets remain unchanged.
+    """
+    joins = c.start[1:]==c.end[:-1]
+    start = np.r_[True,~joins][c.index]
+    end = np.r_[~joins,True][c.index]
+    rise = np.where(start,np.clip((.150-c.age)/.125,0.,1.),0.)
+    fall = np.where(end,np.clip((.150-c.left)/.125,0.,1.),0.)
+    return np.maximum(rise,fall)*c.active
+
+
+def utterances(store,role,edge_shrink=0.):
+    if not 0.<=edge_shrink<=1. or (role!="train" and edge_shrink):
+        raise ValueError("Use the phrase prior only on training examples")
     for i,row in enumerate(store.rows):
         if row["split"]!=role or row["domain"] not in ("nit","pjs") or not row["notes"]:
             continue
@@ -130,6 +146,8 @@ def utterances(store,role):
         p[:n] = store.recording(i)[1][:n]
         p[n:,ac.LEVEL] = -3.
         y,w = labels(c,p)
+        if edge_shrink:
+            y[:,0] *= 1.-edge_shrink*edge_prior(c)
         yield Utterance(role,row["domain"],row["key"],c.features,y,w)
 
 
@@ -227,7 +245,8 @@ def run(a):
         torch.backends.cuda.matmul.allow_tf32 = False
         torch.backends.cudnn.allow_tf32 = False
     store = tr.load_corpus(a.data,tr.config.Recipe.load(tr.ROOT/"recipes"/"svs_pretrain.json"),controls_only=True)
-    train,valid = (list(utterances(store,key)) for key in ("train","valid"))
+    train = list(utterances(store,"train",a.edge_shrink))
+    valid = list(utterances(store,"valid"))
     if len(train)!=87 or len(valid)!=19 or set(r.key for r in train)&set(r.key for r in valid):
         raise ValueError("Independent complete score partition required")
     draws = Crops(train,a.frames,device)
@@ -286,6 +305,8 @@ if __name__=="__main__":
     p.add_argument("--depth",type=int,default=4)
     p.add_argument("--local",action="store_true")
     p.add_argument("--dropout",type=float,default=.22)
+    p.add_argument("--edge-shrink",type=float,default=0.,
+                   help="Shrink uncertain phrase-edge training targets toward the written pitch")
     p.add_argument("--seed",type=int,default=46019)
     p.add_argument("--steps",type=int,default=3000)
     p.add_argument("--batch",type=int,default=16)

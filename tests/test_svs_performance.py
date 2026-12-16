@@ -54,6 +54,16 @@ class PerformanceTests(unittest.TestCase):
             self.assertAlmostEqual(x[0],.65,places=3)
             self.assertAlmostEqual(x[1]+5.6,5.75,places=3)
 
+    def test_phrase_edge_shrinkage_never_targets_connected_notes_or_rests(self):
+        c = mu.clock(am.units(self.items),4*SR,0)
+        mask = fit.edge_prior(c)
+        self.assertTrue((mask[:5]==1.).all())
+        self.assertTrue((mask[95:105]==0.).all())
+        self.assertTrue((mask[395:400]==1.).all())
+        self.assertFalse(mask[~c.active].any())
+        with self.assertRaises(ValueError):
+            list(fit.utterances(None,"valid",.4))
+
     def test_gain_invariance_and_missing_supervision(self):
         c = mu.clock(am.units(self.items),4*SR,0)
         p = np.zeros((len(c.base),ac.CHANNELS))
