@@ -31,6 +31,7 @@ from utvocal.vowel_prior import VOWELS
 
 DB = 100/np.log(10)
 ARMS = ("population", "additive4", "warp4", "additive5", "warp5")
+WITH_PRIOR = ARMS+("scalar4", "scalar5")
 METER = {"start":24, "frames":16, "level":.008, "strength":.5}
 SHIFTS = (-1200, 0, 1200)
 
@@ -90,17 +91,19 @@ def layers(bank, prefix, design, panel):
         yield Layer(suffix or "CV", midi, refs, targets, inventory)
 
 
-def profiles(voice, layer):
+def profiles(voice, layer, singer_prior=None):
     """The withheld row is removed before fitting, including base prototypes."""
     refs = layer.references
     base = [vp.prototype(voice, r.midi, r.vowel) for r in refs]
     bank = {}
-    for method in ("additive", "warp"):
+    methods = ("additive", "warp", "scalar") if singer_prior else ("additive", "warp")
+    for method in methods:
         for hidden in [*VOWELS, None]:
             selected = [i for i, v in enumerate(VOWELS) if v != hidden]
             subset = [refs[i] for i in selected]
             prior = np.stack([base[i] for i in selected])
-            bank[method, hidden] = vp.Profile.from_pairs(voice.models, subset, prior, method=method)
+            extra = singer_prior if method == "scalar" else None
+            bank[method, hidden] = vp.Profile.from_pairs(voice.models, subset, prior, method=method, prior=extra)
     return bank
 
 
@@ -138,7 +141,7 @@ def observe(p, starts, pitch=None):
 
 def conditions(voice, p, bank, v):
     yield "population", p
-    for method in ("additive", "warp"):
+    for method in dict.fromkeys(name for name, _ in bank):
         for hidden, n in [(v, 4), (None, 5)]:
             src = bank[method, hidden]
             if len(src.sources) != n or hidden in {k for k, _ in src.sources}:
@@ -184,6 +187,9 @@ def summarize(rows):
 
 
 def experiment(args):
+    from utvocal.singer_prior import SingerPrior
+    prior = SingerPrior.load(args.singer_prior)[0] if args.singer_prior else None
+    arms = WITH_PRIOR if prior else ARMS
     voice = perf.PairedVoice(args.frame, args.temporal, args.timing, args.tuner, args.device)
     codec = V2Codec(args.checkpoint, args.device) if args.render else None
     design = json.loads(PROFILE.read_text(encoding="utf8"))["layers_midi"]
@@ -194,7 +200,7 @@ def experiment(args):
     styles = {r.key:r for r in groups if r.midi == 67}
     if len(styles) != 3:
         raise ValueError("Expected three independent same-note styles")
-    bank = {s.key:profiles(voice, s) for s in groups}
+    bank = {s.key:profiles(voice, s, prior) for s in groups}
     contexts = [s for s in GROUPS[panel] if s != "V"]
     rows, across = [], []
     for layer in groups:
@@ -218,7 +224,7 @@ def experiment(args):
                 rows.append(dict(layer=layer.key, vowel=v, role=role, scores=scores))
             if layer.key.startswith("_"):
                 # Fix target score and vary only the isolated source layer.
-                varied = {k:[] for k in ARMS}
+                varied = {k:[] for k in arms}
                 for origin in groups:
                     if origin.key.startswith("_"):
                         for name, alt in conditions(voice, p, bank[origin.key], v):
@@ -239,7 +245,8 @@ def experiment(args):
                 torch=str(torch.__version__), numpy=np.__version__,
                 code={m.__name__:sha256(Path(m.__file__)) for m in (bt, perf, vp, ac)},
                 script=sha256(Path(__file__)), inventory={s.key:s.inventory for s in groups},
-                summary=summary, source_std_db={k:float(np.mean([r[k] for r in across])) for k in ARMS},
+                singer_prior=sha256(args.singer_prior) if args.singer_prior else None,
+                summary=summary, source_std_db={k:float(np.mean([r[k] for r in across])) for k in arms},
                 records=rows)
 
 
@@ -250,13 +257,15 @@ if __name__ == "__main__":
     parser.add_argument("--panel", choices=tuple(GROUPS), default="ksnm")
     parser.add_argument("--cv", type=Path)
     parser.add_argument("--checkpoint", type=Path)
-    parser.add_argument("--render", choices=ARMS, nargs="+", default=[])
+    parser.add_argument("--render", choices=WITH_PRIOR, nargs="+", default=[])
+    parser.add_argument("--singer-prior", type=Path)
     parser.add_argument("--shifts", type=int, choices=SHIFTS, nargs="+", default=[0])
     parser.add_argument("--texture", choices=("zero", "noise"), default="noise")
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--threads", type=int, default=1)
     a = parser.parse_args()
     if (a.threads < 1 or a.out.exists() or a.out.suffix.lower() != ".json"
+            or (not a.singer_prior and set(a.render)-set(ARMS))
             or any(src and a.out.resolve().is_relative_to(src.resolve()) for src in (a.tyc, a.cv))
             or any(len(set(x)) != len(x) for x in (a.render, a.shifts)) or (a.render and not a.checkpoint)):
         parser.error("Use a new report outside both banks and a checkpoint for distinct waveform conditions")

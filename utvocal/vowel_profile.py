@@ -90,23 +90,37 @@ class Profile:
         self.shifts.setflags(write=False)
 
     @classmethod
-    def fit(cls, voice, references, *, method="warp"):
+    def fit(cls, voice, references, *, method="warp", prior=None):
         refs = tuple(references)
         if (not refs or not all(isinstance(v, Reference) for v in refs)
                 or len({r.vowel for r in refs}) != len(refs)
                 or len({r.source for r in refs}) != len(refs)):
             raise ValueError("Each reference must be an independent labeled vowel")
         base = np.stack([prototype(voice, v.midi, v.vowel) for v in refs])
-        return cls.from_pairs(voice.models, refs, base, method=method)
+        return cls.from_pairs(voice.models, refs, base, method=method, prior=prior)
 
     @classmethod
-    def from_pairs(cls, models, refs, base, *, method="warp"):
+    def from_pairs(cls, models, refs, base, *, method="warp", prior=None):
         """Reuse already computed isolated model responses for leave-one-out audits."""
-        stretch, gain, residual = estimate(np.stack([v.envelope for v in refs]), base, method=method)
+        if method == "scalar":
+            from .singer_prior import SingerPrior
+            if not isinstance(prior, SingerPrior):
+                raise ValueError("Scalar calibration requires a singer prior")
+        elif prior is not None:
+            raise ValueError("A singer prior is only used for scalar calibration")
+        stretch, gain, residual = estimate(np.stack([v.envelope for v in refs]), base,
+                                           method="additive" if method == "scalar" else method)
         global_bias = GLOBAL*residual.mean(0)
         shifts = np.tile(global_bias, (len(NUCLEI), 1))
-        for ref, local in zip(refs, residual, strict=True):
-            shifts[NUCLEI.index(ref.vowel)] += LOCAL*(local-global_bias)
+        if method == "scalar":
+            observed = {r.vowel:d for r, d in zip(refs, residual, strict=True)}
+            avg = residual.mean(0)
+            for vowel in VOWELS:
+                shared, local = prior.gains[int(vowel in observed), len(refs)-1]
+                shifts[NUCLEI.index(vowel)] = shared*avg+local*observed.get(vowel, 0.)
+        else:
+            for ref, local in zip(refs, residual, strict=True):
+                shifts[NUCLEI.index(ref.vowel)] += LOCAL*(local-global_bias)
         return cls(models, tuple((r.vowel, r.source) for r in refs), stretch, gain, shifts)
 
     def apply(self, voice, prediction):

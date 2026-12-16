@@ -19,6 +19,29 @@ def synthetic():
 
 
 class BankTimbreTests(unittest.TestCase):
+    def test_scalar_profile_shrinks_missing_and_present_vowels_separately(self):
+        from utvocal.singer_prior import SingerPrior, NOTES, MODES
+        base = np.zeros((len(NOTES), 5, 32))
+        gains = np.zeros((2, 5, 2))
+        gains[0, 1] = [.5, 0.]
+        gains[1, 1] = [.2, .4]
+        prior = SingerPrior(base, np.stack([base]*len(MODES)), gains)
+        x = synthetic()[:2]
+        d = centered(x)*.3
+        refs = [bt.Reference(v, 60., y, str(i)*64, 0, 16, 1., 0.)
+                for i, (v, y) in enumerate(zip("ae", x+d))]
+        models = ("a"*64, "b"*64)
+        p = vp.Profile.from_pairs(models, refs, x, method="scalar", prior=prior)
+        avg = d.mean(0)
+        np.testing.assert_allclose(p.shifts[0], avg*.2+d[0]*.4, atol=1.e-8)
+        np.testing.assert_allclose(p.shifts[3], avg*.2+d[1]*.4, atol=1.e-8)
+        np.testing.assert_allclose(p.shifts[4], avg*.5, atol=1.e-8)
+        self.assertEqual((p.stretch, p.contrast), (1., 1.))
+        with self.assertRaises(ValueError):
+            vp.Profile.from_pairs(models, refs, x, method="scalar")
+        with self.assertRaises(ValueError):
+            vp.Profile.from_pairs(models, refs, x, prior=prior)
+
     def test_window_after_landmark_and_exact_limits(self):
         p = np.zeros((50, ac.CHANNELS))
         p[:, ac.LEVEL] = -.5

@@ -6,7 +6,7 @@
 
 [准备程序](../experiments/jsut_pairs.py)核对两份官方 ZIP 的 SHA-256，只在内存读取指定成员。JSUT-song 有 27 份单声道 48 kHz 录音和 26 份带演唱时长的 HTS 标注。045 缺时长标注，录音 50.89 秒，原谱对应录音 148.80 秒，故排除。NIT 的 022、025、048 和 050 没有对应 JSUT-song 录音。其余 26 对共 5,114 个音素，音素顺序和每行 MIDI 全部一致，时长差均在 5 ms 内。只从 NIT 取谱面起止，从 JSUT-song 取独立实唱起止。未用实唱边界调整输入时间或做全曲平移。
 
-按原谱曾在 NIT 的用途分为 17、5、4 首。新演唱者的全部录音均未参与拟合或选型。只将 020、023、030、063 四首称为**演唱者和谱面同时留出**。此称呼限于音高、时序和乐谱到声学量的预测网络。编解码器预训练读过全部 31 首 NIT 波形，两位演唱者的录音条件也不同。
+按原谱曾在 NIT 的用途分为 17、5、4 首。新演唱者的全部录音均未参与网络训练、音高或时序选型。后文另用其中五首比较音色校准方法。只将 020、023、030、063 四首称为**演唱者和谱面同时留出**。此称呼限于音高、时序和乐谱到声学量的预测网络。编解码器预训练读过全部 31 首 NIT 波形，两位演唱者的录音条件也不同。
 
 ## 音高和时序
 
@@ -38,4 +38,41 @@
 python experiments/jsut_pairs.py --root data/eval-jsut --scores data/performance23 --out outputs/jsut-local/pairs
 $study = @("--data","outputs/jsut-local/pairs","--scores","data/performance23","--timing","outputs/performance/attackV2/timing.json","--tuner","outputs/pitch/nit2/tuner.json")
 python experiments/parallel_performance.py @study --out outputs/jsut-local/parallel.json
+~~~
+
+## 固定乐谱，只换四段参考
+
+[校准对照](../experiments/parallel_identity.py)使用前 17 首取参考，5 首选校准法，最后 4 首复核。两位演唱者在同一音符的第一个元音内分别找稳定的 80 ms。只比较两边实测中位基频差不超过 50 音分的音符。前 17 首有 a/i/u/e/o 各 315/172/176/89/260 个候选。先均匀抽歌，再抽音符，每组五首不同的歌，种子 6089，16 组。每组只取 /a/、/aiue/ 或 /aiueo/，未给出的元音不参与校准。两个声音使用相同歌曲和音符编号的参考，每次都重新计算私有参数。另用前 17 首 JSUT 的真实演唱建元音模板，按音区分类，只参与评分。
+
+以[乐谱预测器](score-acoustic.md)输出的韵腹**中间** 80 ms 作答，与真实歌手的稳定片段比较，不要求同一绝对时刻。谱形误差为去均值的 32 点包络 MAE。配对胜率统计两对输出与两位真人的正确配对总误差小于交换配对的比例，平局计半。对比幅度是两路输出之间的谱形 MAE。每个音符先对参考组取平均，再在歌曲内平均，最后每首歌一票。没有把重复抽样当成更多独立证据。两位歌手录音链路和发声方式仍混杂，配对胜率不能用作说话人识别准确率。
+
+五首验证曲共 281 对。直接偏移、频率伸缩均见[声库迁移](bank-transfer.md)。缩减法用 [VocalSet 训练歌手](singer-prior.md)学到的两个系数混合同音高处的参考残差均值和本元音残差。条件是元音是否已见以及参考个数。此处只读系数表，不调用神经频带修正。后者在验证组的四参考误差为 4.492 dB，未优于系数表的 4.479 dB。
+
+| 条件 | NIT 误差 dB | JSUT 误差 dB | 配对胜率 | 对比幅度 dB | JSUT 元音命中 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 无参考 | 2.599 | 5.177 | 50.0% | 0 | 99.8% |
+| 四参考，伸缩 | 3.642 | 4.949 | 96.2% | 4.567 | 85.6% |
+| 四参考，偏移 | 3.578 | 4.853 | 96.0% | 4.286 | 89.6% |
+| 单参考，缩减 | 3.022 | 4.872 | 88.7% | 2.248 | 91.6% |
+| 四参考，缩减 | 2.996 | 4.479 | 96.0% | 2.661 | 97.6% |
+| 五参考，缩减 | 3.018 | 4.428 | 96.6% | 2.823 | 97.0% |
+
+[波形复测](../experiments/parallel_wave.py)只取前四组参考，固定 8k 步 V2.1 和噪声，合成每个目标的 240 ms 片段，取中间 80 ms 复测。渲染不使用真值相位、残差、实唱基频或位置。四种条件的 JSUT ±50 音分命中均为 99.85%，相对模型规划的音高测量，未检出计失败。
+
+| 波形 | JSUT 误差 dB | 配对胜率 | 对比幅度 dB | 元音命中 | /o/ 误差 dB，57 对 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 无参考 | 5.003 | 50.0% | 0 | 95.4% | 4.692 |
+| 四参考，伸缩 | 5.003 | 93.2% | 3.507 | 79.8% | 4.857 |
+| 四参考，缩减 | 4.580 | 94.6% | 2.031 | 94.7% | 4.295 |
+| 五参考，缩减 | 4.502 | 95.3% | 2.240 | 94.9% | 3.962 |
+
+真人对比幅度 5.591 dB。缩减法能使五首的 JSUT 误差都下降，同时把 NIT 输出拉离本来就接近的目标。幅度偏小，元音命中高也可能来自保留群体模板。锁定五个控制帧对照和上述四个波形对照复核末四首。不能据这两位真人的结果替换日语角色声库的默认设置。
+
+~~~powershell
+$models = @("--frame","outputs/performance/frameA/acoustic.pt","--temporal","outputs/performance/temporalA/acoustic.pt","--singer-prior","outputs/singer/chosen/singer.pt")
+python experiments/parallel_identity.py @study @models --split valid --arms warp4 additive4 pooled1 pooled4 pooled5 scalar1 scalar4 scalar5 filter1 filter4 filter5 --out outputs/jsut-local/shrink.json
+python experiments/parallel_identity.py @study @models --split test --arms warp4 additive4 scalar1 scalar4 scalar5 --out outputs/jsut-local/identity-test.json
+foreach ($part in "valid","test") {
+    python experiments/parallel_wave.py @study @models --checkpoint outputs/v2/pilot23_200x64/best.pt --split $part --out "outputs/jsut-local/wave-$part.json"
+}
 ~~~

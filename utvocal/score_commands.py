@@ -33,6 +33,8 @@ def register(sub, add_peak_argument):
             group.add_argument("--note", help="Use prefix.map for this note, for example G4")
             group.add_argument("--suffix", default="", help="Exact layer suffix, for example _G4")
             cmd.add_argument("--vowels", default="aiueo", help="Subset of aiueo to use for calibration")
+            cmd.add_argument("--method", choices=("warp", "additive", "scalar"), default="warp")
+            cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar calibration")
         else:
             cmd.add_argument("score", type=Path)
             cmd.add_argument("--ust-encoding")
@@ -134,9 +136,14 @@ def run(args, export_wave):
                                             vowels=args.vowels)
         if not refs:
             raise ValueError(f"No independent stable vowels, details {skipped}")
-        profile = vowel_profile.Profile.fit(voice, refs)
+        from .singer_prior import SingerPrior
+        if (args.method == "scalar") != (args.singer_prior is not None):
+            raise ValueError("Use --method scalar and --singer-prior together for voice calibration")
+        prior = SingerPrior.load(args.singer_prior)[0] if args.singer_prior else None
+        profile = vowel_profile.Profile.fit(voice, refs, method=args.method, prior=prior)
         profile.save(dst)
-        print("Private reference set", "".join(v.vowel for v in refs), "skipped", skipped)
+        print("Private reference set", "".join(v.vowel for v in refs), "skipped", skipped,
+              "method", args.method, "prior", sha256(args.singer_prior) if args.singer_prior else None)
         return
 
     if not audio and args.peak_dbfs is not None:
