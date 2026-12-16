@@ -1,6 +1,7 @@
 """Matched pitch, brightness, H1-H2, air, level and resonance tests. No audio export."""
 import argparse
 from collections import defaultdict
+from dataclasses import replace
 import json
 from pathlib import Path
 import sys
@@ -13,6 +14,7 @@ import torch
 
 from experiments.check_pitch import track
 from experiments.compare_vowels_v2 import results
+from experiments.vowel_probe import CONTEXTS
 from experiments.factorial_pitch import PEAKS,fixture,response
 from experiments.numeric_audit import REST,descriptor,pitch_stats
 from experiments.worldline_reference import verify_panel
@@ -111,10 +113,11 @@ def summarize(rows):
 
 
 @torch.inference_mode()
-def score_units(renderer,source):
+def score_units(renderer,source,*,technique_cases=None,technique_models=None):
     rows = list(verify_panel(source))
     if source["panel"]!="ksnm":
         raise ValueError("Use only the vowel development panel")
+    variants = arms() if technique_cases is None else technique_cases
     samples = []
     for layer in dict.fromkeys(r["layer"] for r in rows):
         groups = []
@@ -136,12 +139,27 @@ def score_units(renderer,source):
             phrase = renderer.prepare(score,flat=True)
             if phrase.lead or phrase.units[0].start!=REST or phrase.units[0].entry!=entry:
                 raise ValueError("Different source or timeline")
+            if technique_cases is not None:
+                # The audit forces a specific register via an exact alias.
+                # Restore the verified lyric on the prepared unit so prompts
+                # see the same CV as a normally resolved UST would supply.
+                from utvocal.techniques import Techniques
+                token = CONTEXTS[ctx][item["label"]]
+                if item["alias"] != f"- {token}{layer}":
+                    raise ValueError("Unexpected explicit CV alias")
+                note = replace(note, lyric=token)
+                score = Score((note,), score.samples)
+                phrase = replace(phrase, units=(replace(phrase.units[0], note=note),))
             expected = phrase.pitch.copy()
             hz = 440*2**((midi-69)/12)
             tests = {}
-            for name,settings in arms().items():
-                expr = Expression.compile(score,phrase.lead,settings)
-                y = renderer.render(phrase,expression=expr)
+            for name,settings in variants.items():
+                if technique_cases is None:
+                    expr = Expression.compile(score,phrase.lead,settings)
+                    y = renderer.render(phrase,expression=expr)
+                else:
+                    prompts = Techniques(score, phrase.lead, settings, **technique_models)
+                    y = renderer.render(phrase, techniques=prompts)
                 if not np.array_equal(expected,phrase.pitch) or len(y)!=phrase.samples or y[:REST].any() or y[-REST:].any():
                     raise ValueError("Unexpected pitch edit, length or rest leakage")
                 active = y[note.start:note.end]
@@ -149,7 +167,7 @@ def score_units(renderer,source):
                                    peak=float(np.max(abs(y))))
                 vectors[name][ctx].append(descriptor(active))
             groups.append(dict(**item,scores=tests))
-        tables = {n:results(vectors["raw"]["V"],vectors[n]) for n in arms()}
+        tables = {n:results(vectors["raw"]["V"],vectors[n]) for n in variants}
         for row in groups:
             row["retrieval"] = {k:v[row["ctx"]][row["label"]] for k,v in tables.items()}
         samples.extend(groups)

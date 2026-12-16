@@ -40,6 +40,45 @@ def number(x,limit=1.):
     return float(x)
 
 
+def frame_grid(score, lead, curves, names, *, minimum=-1.):
+    """Sample named score-relative curves and preserve the provided mask."""
+    def checked(value):
+        x = number(value)
+        if x < minimum:
+            raise ValueError("Curve outside allowed range")
+        return x
+
+    if type(lead) is not int or lead<0 or not isinstance(curves,dict) or set(curves)-set(names):
+        raise ValueError("Unknown curve or invalid score lead")
+    n = (score.samples+lead+HOP-1)//HOP
+    values = np.zeros((n,len(names)),np.float32)
+    mask = np.zeros_like(values,dtype=bool)
+    t = ((np.arange(n)+.5)*HOP-lead)*1000/SR
+    for key,v in curves.items():
+        k = names.index(key)
+        if type(v) in (float,int):
+            values[:,k] = checked(v)
+            mask[:,k] = True
+            continue
+        if not isinstance(v,list) or len(v)==1:
+            raise ValueError("Each curve needs a scalar, zero points or at least two points")
+        if not v:
+            continue
+        points = []
+        for pair in v:
+            if not isinstance(pair,(list,tuple)) or len(pair)!=2:
+                raise ValueError("Expected [time_ms, value] pairs")
+            ms = number(pair[0],max(lead,score.samples)*1000/SR)
+            if (ms < -lead*1000/SR or ms > score.samples*1000/SR
+                    or (points and ms<=points[-1][0])):
+                raise ValueError("Expression times must increase within the phrase")
+            points.append((ms,checked(pair[1])))
+        x,y = zip(*points)
+        mask[:,k] = (t>=x[0])&(t<=x[-1])
+        values[:,k] = np.interp(t,x,y,left=0.,right=0.)
+    return values,mask
+
+
 @dataclass(frozen=True)
 class Expression:
     values: np.ndarray
@@ -61,34 +100,7 @@ class Expression:
     @classmethod
     def compile(cls,score,lead,curves):
         """Scalars apply to the whole phrase. Point times are ms from score zero."""
-        if type(lead) is not int or lead<0 or not isinstance(curves,dict) or set(curves)-set(NAMES):
-            raise ValueError("Unknown curve or invalid score lead")
-        n = (score.samples+lead+HOP-1)//HOP
-        values = np.zeros((n,len(NAMES)),np.float32)
-        mask = np.zeros_like(values,dtype=bool)
-        t = ((np.arange(n)+.5)*HOP-lead)*1000/SR
-        for key,v in curves.items():
-            k = NAMES.index(key)
-            if type(v) in (float,int):
-                values[:,k] = number(v)
-                mask[:,k] = True
-                continue
-            if not isinstance(v,list) or len(v)==1:
-                raise ValueError("Each curve needs a scalar, zero points or at least two points")
-            if not v:
-                continue
-            points = []
-            for pair in v:
-                if not isinstance(pair,(list,tuple)) or len(pair)!=2:
-                    raise ValueError("Expected [time_ms, value] pairs")
-                ms = number(pair[0],max(lead,score.samples)*1000/SR)
-                if (ms < -lead*1000/SR or ms > score.samples*1000/SR
-                        or (points and ms<=points[-1][0])):
-                    raise ValueError("Expression times must increase within the phrase")
-                points.append((ms,number(pair[1])))
-            x,y = zip(*points)
-            mask[:,k] = (t>=x[0])&(t<=x[-1])
-            values[:,k] = np.interp(t,x,y,left=0.,right=0.)
+        values,mask = frame_grid(score,lead,curves,NAMES)
         return cls(values,mask,score.samples+lead,lead,score_key(score))
 
     @classmethod

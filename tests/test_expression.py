@@ -121,6 +121,32 @@ class ExpressionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     engine.render(phrase,expression=Expression.compile(self.score,phrase.lead,{k:.3}))
 
+    def test_spectral_cues_bind_to_bank_units_and_reject_materials(self):
+        from utvocal import singer_prior as sp, techniques as tc, texture
+        from utvocal.score import score_key
+        with TemporaryDirectory() as temp:
+            engine, phrase = self.make(temp)
+            base = np.zeros((len(sp.NOTES), 5, 32))
+            modes = np.stack([base.copy() for _ in sp.MODES])
+            modes[sp.MODES.index("belt"), :, :, 4:9] = .1
+            prior = sp.SingerPrior(base, modes, np.zeros((2, 5, 2)))
+            grain = texture.Texture(np.zeros(texture.COUNT), np.ones(texture.COUNT), excitation="shelf")
+            idle = tc.Techniques(self.score, phrase.lead, {})
+            neutral = engine.render(phrase)
+            np.testing.assert_array_equal(engine.render(phrase, techniques=idle), neutral)
+            for mode in ("rough", "belt"):
+                cues = tc.Techniques(self.score, phrase.lead, {mode:[[640, 0], [880, .65], [1030, 0]]},
+                                     prior=prior, texture=grain)
+                result = engine.render(phrase, techniques=cues)
+                np.testing.assert_array_equal(result[:phrase.lead+28000], neutral[:phrase.lead+28000])
+                self.assertFalse(np.array_equal(result, neutral))
+                np.testing.assert_array_equal(engine.render(phrase, techniques=cues), result)
+                np.testing.assert_array_equal(engine.render(phrase), neutral)
+            with self.assertRaises(ValueError):
+                idle.validate(score_key(self.score), phrase.lead, phrase.samples, "material")
+            with self.assertRaises(ValueError):
+                engine.render(replace(phrase, lead=phrase.lead+1), techniques=idle)
+
 
 if __name__=="__main__":
     unittest.main()

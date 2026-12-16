@@ -85,6 +85,61 @@ class PerformanceTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.with_pitch(pitch)
 
+    def test_techniques_preserve_score_timing_and_edited_pitch(self):
+        from utvocal import techniques as tc, texture
+        model = texture.Texture(np.zeros(texture.COUNT), np.ones(texture.COUNT), excitation="shelf")
+        pred = self.pred
+        wet = tc.Techniques(self.score, pred.plan.lead, {"rough":.5}, texture=model)
+        empty = tc.Techniques(self.score, pred.plan.lead, {})
+        before = pred.controls.copy()
+        original = perf.synthesize(self.codec, pred)
+        np.testing.assert_array_equal(original, perf.synthesize(self.codec, pred, techniques=empty))
+        varied = perf.synthesize(self.codec, pred, techniques=wet)
+        self.assertEqual(len(original), len(varied))
+        self.assertFalse(np.array_equal(original, varied))
+        np.testing.assert_array_equal(varied, perf.synthesize(self.codec, pred, techniques=wet))
+        self.assertFalse(varied[pred.plan.lead+12000:pred.plan.lead+18000].any())
+        p = pred.with_pitch(pred.plan.pitch+1200.)
+        edited = perf.synthesize(self.codec, p, techniques=wet)
+        self.assertLess(abs(np.nanmedian(track(edited[2400:12000]))-440.), 3.)
+        np.testing.assert_array_equal(before, pred.controls)
+        with self.assertRaises(ValueError):
+            perf.synthesize(self.codec, dataclasses.replace(pred, score_sha256="bad"), techniques=wet)
+
+    def test_technique_template_and_invalid_controls(self):
+        from utvocal import techniques as tc
+        from utvocal.score import read_ust
+        path = self.acoustic.parent/"style.json"
+        main(["techniques", "examples/sora.ust", str(path)])
+        score = read_ust(Path("examples/sora.ust"))
+        self.assertEqual(json.loads(path.read_text(encoding="utf8")), tc.template(score))
+        self.assertFalse(tc.Techniques.load(path, score, 0).provided.any())
+        for bad in ({"unknown":.9}, {"belt":-.1}, {"breathy":1.001}, {"belt":.1}, {"rough":.4},
+                    {"belt":.6, "breathy":.6}, {"rough":[[0., -.5], [1., 0.]]}):
+            with self.assertRaises(ValueError):
+                tc.Techniques(self.score, self.pred.plan.lead, bad)
+
+    def test_full_score_pitch_meter_counts_dropouts_octaves_and_pre_roll(self):
+        from experiments.score_benchmark import interiors
+        score = Score((Note("あ", 69, 0, SR//2), Note("い", 69, SR, SR+SR//2)), 2*SR)
+        lead = SR//10
+        curve = np.zeros((score.samples+lead)//HOP)
+        wave = np.zeros(score.samples+lead)
+        t = np.arange(SR//2)/SR
+        wave[lead:lead+len(t)] = .4*np.sin(2*np.pi*440*t)
+        # A loud rest and the initial pre-roll do not enter either denominator.
+        wave[:lead] = .2
+        wave[lead+len(t):lead+SR] = .4*np.sin(2*np.pi*880*t)
+        view = interiors(score, lead, curve, wave)
+        self.assertEqual(view["25"], dict(frames=90, detected=45, within_50=45, octaves=0))
+        self.assertEqual(view["80"]["frames"], 68)
+        wave[lead+SR:lead+SR+len(t)] = .4*np.sin(2*np.pi*880*t)
+        self.assertEqual(interiors(score, lead, curve, wave)["80"]["octaves"], 34)
+        with self.assertRaises(ValueError):
+            interiors(score, lead, curve[1:], wave)
+        tiny = Score((Note("う", 64, 0, HOP),), HOP)
+        self.assertEqual(interiors(tiny, 0, [0.], np.zeros(HOP))["25"]["frames"], 0)
+
     def test_grid_switch_preserves_analysis_and_can_be_reversed(self):
         from utvocal.high_grid import configure
         from utvocal.v2 import Carrier

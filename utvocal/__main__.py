@@ -74,12 +74,15 @@ def score_command(args, parser):
             json.dump(landmarks, stream, indent=2, allow_nan=False)
         print(len(landmarks["notes"]), "attacks, sample indices relative to score zero")
         return
-    if args.action=="expressions":
-        from .expression import template
+    if args.action in ("expressions", "techniques"):
+        if args.action == "expressions":
+            from .expression import template
+        else:
+            from .techniques import template
         dst.parent.mkdir(parents=True,exist_ok=True)
         with dst.open("x",encoding="utf8") as stream:
             json.dump(template(score),stream,indent=2,allow_nan=False)
-        print("Saved empty expression curves, times in milliseconds relative to score zero")
+        print("Saved empty curves, times in milliseconds relative to score zero")
         return
     tuner = None
     if args.tuner:
@@ -122,10 +125,12 @@ def score_command(args, parser):
     if args.expressions:
         from .expression import Expression
         expression = Expression.load(args.expressions,score,phrase.lead)
+    from .techniques import from_args
+    effects = from_args(args,score,phrase.lead)
     if args.device == "cuda":
         torch.cuda.synchronize()
     start = time.perf_counter()
-    audio = renderer.render(phrase,pitch,expression=expression)
+    audio = renderer.render(phrase,pitch,expression=expression,techniques=effects)
     elapsed = 1000*(time.perf_counter()-start)
     export_wave(dst,audio,args.peak_dbfs)
     print(f"{dst} | {phrase.samples} samples @ {SR} Hz | lead {phrase.lead} | "
@@ -150,6 +155,10 @@ def main(argv=None):
     expr.add_argument("score",type=Path)
     expr.add_argument("destination",type=Path)
     expr.add_argument("--ust-encoding")
+    effect = sub.add_parser("techniques", help="Export a blank score-linked technique template")
+    effect.add_argument("score", type=Path)
+    effect.add_argument("destination", type=Path)
+    effect.add_argument("--ust-encoding")
     attacks = sub.add_parser("attacks", help="Predict first onset and nucleus times from a Japanese UST")
     attacks.add_argument("model", type=Path)
     attacks.add_argument("score", type=Path)
@@ -169,6 +178,7 @@ def main(argv=None):
         if action == "render":
             add_peak_argument(cmd)
             score_commands.add_grid(cmd)
+            score_commands.add_techniques(cmd)
             tuning.add_argument("--pitch", type=Path, help="Edited absolute pitch array from plan")
             cmd.add_argument("--cache", type=Path, help="Private feature cache outside the voicebank")
             cmd.add_argument("--expressions",type=Path,help="Five optional expression curves for this score")
@@ -210,7 +220,7 @@ def main(argv=None):
             return score_commands.run(args, export_wave)
         except (ValueError, OSError) as error:
             parser.error(str(error))
-    if args.action in ("plan","render","expressions","attacks"):
+    if args.action in ("plan","render","expressions","attacks","techniques"):
         try:
             return score_command(args, parser)
         except (ValueError, OSError) as error:

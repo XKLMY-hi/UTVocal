@@ -28,6 +28,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [离线测试](tests)覆盖 UST 时间轴、CV/VCV 选样、特征缓存、手改音高、编解码、数据集隔离和训练断点续跑。
 - [日语起音与韵腹预测](docs/articulation.md)从谱面导出两组参考时间，供声学模型验证。
 - [纯乐谱生成](docs/score-acoustic.md)从日语谱面预测声学轨迹，可导入[孤立元音](docs/bank-transfer.md)补全没有录制的 CV。当前只对韵腹做个人音色校正。
+- [试验唱法曲线与完整计时](docs/techniques.md)支持强声、气声谱形和粗糙纹理。另见[真实发声、紧张度与低频保护测试](docs/voice-quality.md)。
 - [时间轴测试](experiments/utvtu_timeline.py)检查变速、前导时间、音高单位和 48 kHz 到 44.1 kHz 的转换。测试独立运行，不启动 UTvTU。
 - [编解码测试](experiments/test_phase0.py)检查声学分析、神经网络梯度、数据完整性和重复评估。
 - [解码器计时](experiments/codec_budget.py)使用随机权重。具备研究检查点与声库后，可用[整句评测](experiments/check_phrase.py)测量预处理后的乐谱渲染时间。

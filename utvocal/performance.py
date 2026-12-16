@@ -159,7 +159,7 @@ def residual(codec, p, kind, seed):
 
 
 @torch.inference_mode()
-def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421):
+def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421, techniques=None):
     if not isinstance(codec, V2Codec) or codec.mode != "auto" or codec.analysis != ac.REFINED:
         raise ValueError("This acoustic model requires a pitched V2.1 decoder")
     p = torch.as_tensor(prediction.controls, dtype=torch.float32, device=codec.device)[None]
@@ -167,9 +167,20 @@ def synthesize(codec, prediction, *, kind="noise", expression=None, seed=421):
     if (p.shape != (1, f0.shape[1], ac.CHANNELS)
             or p.shape[1] != (prediction.plan.samples+prediction.plan.lead+HOP-1)//HOP):
         raise ValueError("Mismatched prediction lengths")
+    cue = None
+    if techniques is not None:
+        from .techniques import Techniques
+        if not isinstance(techniques, Techniques):
+            raise ValueError("Expected aligned technique curves")
+        plan = prediction.plan
+        techniques.validate(prediction.score_sha256, plan.lead, plan.samples+plan.lead, codec.mode)
+        cue = techniques.for_plan(prediction, p)
+        p = cue.condition(p)
     texture = residual(codec, p, kind, seed)
     gesture = prediction.gesture(expression, codec.device)
     waveform = codec.render(texture, p, f0, None, None, seed, gesture=gesture)
+    if cue is not None:
+        waveform = cue.apply(waveform)
     y = prediction.gate(waveform[0].cpu().numpy())
     if not np.isfinite(y).all():
         raise ValueError("Nonfinite score synthesis")

@@ -12,6 +12,12 @@ def add_grid(cmd):
                      help="Optional high-note envelope projection on pitched V2 voices")
 
 
+def add_techniques(cmd):
+    cmd.add_argument("--techniques", type=Path, help="Score-linked spectral and texture curves")
+    cmd.add_argument("--singer-prior", type=Path, help="Singer prior for belt and breathy spectral shifts")
+    cmd.add_argument("--rough-model", type=Path, help="Shelf texture prior for the rough curve")
+
+
 def register(sub, add_peak_argument):
     for name, help_text in zip(COMMANDS, (
         "Calibrate a private vowel profile from isolated Japanese vowels",
@@ -45,6 +51,7 @@ def register(sub, add_peak_argument):
             cmd.add_argument("--checkpoint", type=Path, required=True)
             add_peak_argument(cmd)
             add_grid(cmd)
+            add_techniques(cmd)
 
 
 def settings(score, timing, tuner, timing_sha, tuner_sha):
@@ -114,7 +121,7 @@ def run(args, export_wave):
     import time
     import numpy as np
     import torch
-    from . import bank_timbre, high_grid, loose, performance, voicebank, vowel_profile
+    from . import bank_timbre, high_grid, loose, performance, techniques, voicebank, vowel_profile
     from .dsp import SR
     from .expression import Expression
     from .runtime_v2 import V2Codec
@@ -143,10 +150,11 @@ def run(args, export_wave):
     if profile is not None:
         p = profile.apply(voice, p)
     expr = Expression.load(args.expressions, score, p.plan.lead) if args.expressions else None
+    effects = techniques.from_args(args, score, p.plan.lead)
     if args.device == "cuda":
         torch.cuda.synchronize(codec.device)
     ready = time.perf_counter()
-    y = performance.synthesize(codec, p, kind=args.texture, expression=expr)
+    y = performance.synthesize(codec, p, kind=args.texture, expression=expr, techniques=effects)
     elapsed = time.perf_counter()-ready
     if audio:
         export_wave(dst, y, args.peak_dbfs)
@@ -155,6 +163,9 @@ def run(args, export_wave):
                     profile=sha256(args.profile) if args.profile else None,
                     pitch=sha256(args.pitch) if args.pitch else None, texture=args.texture,
                     expressions=sha256(args.expressions) if args.expressions else None,
+                    techniques=sha256(args.techniques) if args.techniques else None,
+                    singer_prior=sha256(args.singer_prior) if args.singer_prior else None,
+                    rough_model=sha256(args.rough_model) if args.rough_model else None,
                     device=args.device, samples=len(y), rate=SR, lead=p.plan.lead, high_grid=args.high_grid,
                     rms=float(np.sqrt(np.mean(y.astype(float)**2))), peak=float(np.max(abs(y))),
                     preparation_ms=(ready-start)*1000, render_ms=elapsed*1000)

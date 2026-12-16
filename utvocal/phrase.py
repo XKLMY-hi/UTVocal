@@ -154,7 +154,7 @@ class PhraseRenderer:
                  else tuner.predict(units, score.samples, lead))
         return Phrase(units, sources, lead, score.samples+lead, pitch)
 
-    def _render_unit(self,unit,source,pitch,start,expression=None):
+    def _render_unit(self,unit,source,pitch,start,expression=None,techniques=None,index=0):
         device = self.codec.device
         duration = unit.end-unit.start
         mapping = time_map(unit, source.samples)
@@ -177,7 +177,13 @@ class PhraseRenderer:
             q = None if source.quadrature is None else warp(source.quadrature)
             upper = None if source.upper is None else warp(source.upper)
             gesture = None if expression is None else expression.for_unit(unit,frames,device)
-            audio = self.codec.render(residual,warp(source.controls),cents,q,upper,gesture=gesture)
+            controls = warp(source.controls)
+            cue = None if techniques is None else techniques.for_unit(index,unit,frames,controls)
+            if cue is not None:
+                controls = cue.condition(controls)
+            audio = self.codec.render(residual,controls,cents,q,upper,gesture=gesture)
+            if cue is not None:
+                audio = cue.apply(audio)
         else:
             level = warp(source.level)
             voice = self.codec.head.oscillator(warp(source.detail), cents, warp(source.strength),
@@ -192,7 +198,7 @@ class PhraseRenderer:
         return signal
 
     @torch.inference_mode()
-    def render(self, phrase, pitch=None, *, expression=None):
+    def render(self, phrase, pitch=None, *, expression=None, techniques=None):
         """Render with the preview or an absolute replacement curve. Never add it twice."""
         pitch = np.asarray(phrase.pitch if pitch is None else pitch, dtype=np.float32)
         if pitch.shape != phrase.pitch.shape or not np.isfinite(pitch).all():
@@ -205,10 +211,18 @@ class PhraseRenderer:
             expression.validate(phrase,self.codec.mode)
             if not expression.values.any():
                 expression = None
+        if techniques is not None:
+            from .score import score_key
+            from .techniques import Techniques
+            if not isinstance(techniques, Techniques) or not isinstance(self.codec, V2Codec):
+                raise ValueError("Technique curves require a V2 decoder")
+            score = Score(tuple(u.note for u in phrase.units), phrase.samples-phrase.lead)
+            techniques.validate(score_key(score), phrase.lead, phrase.samples, self.codec.mode)
         out = torch.zeros(phrase.samples, device=self.codec.device)
-        for unit, source in zip(phrase.units, phrase.sources, strict=True):
+        for index, (unit, source) in enumerate(zip(phrase.units, phrase.sources, strict=True)):
             start = unit.start+phrase.lead
-            out[start:unit.end+phrase.lead] += self._render_unit(unit,source,pitch,start,expression)
+            out[start:unit.end+phrase.lead] += self._render_unit(
+                unit,source,pitch,start,expression,techniques,index)
         signal = out.cpu().numpy()
         if not np.isfinite(signal).all():
             raise ValueError("Nonfinite phrase output")
