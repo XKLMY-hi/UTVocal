@@ -101,8 +101,13 @@ def score_command(args, parser):
         for message in describe(units):
             print(message)
         lead = max(0, -units[0].start)
-        pitch = (pitch_plan(units, score.samples, lead, flat=args.flat) if tuner is None
-                 else tuner.predict(units, score.samples, lead))
+        if args.unit_modes:
+            from .unit_modes import Modes
+            modes = Modes.read(args.bank,report,args.unit_modes)
+            pitch = modes.pitch(units,score.samples,lead,flat=args.flat,tuner=tuner)
+        else:
+            pitch = (pitch_plan(units, score.samples, lead, flat=args.flat) if tuner is None
+                     else tuner.predict(units, score.samples, lead))
         dst.parent.mkdir(parents=True, exist_ok=True)
         with dst.open("x", encoding="utf8") as f:
             json.dump(pitch.tolist(), f, allow_nan=False)
@@ -126,7 +131,13 @@ def score_command(args, parser):
         configure(codec, args.high_grid)
     if args.mode == "material" and (args.pitch or tuner):
         parser.error("Unpitched materials cannot use pitch curves or a pitch predictor.")
-    renderer = PhraseRenderer(args.bank,codec,args.cache,encoding=args.encoding,sample_index=args.sample_index)
+    if args.unit_modes:
+        from .runtime_v2 import V2Codec
+        from .unit_modes import Renderer
+        material = V2Codec(args.checkpoint,args.device,mode="material")
+        renderer = Renderer(args.bank,codec,material,args.unit_modes,args.cache,encoding=args.encoding)
+    else:
+        renderer = PhraseRenderer(args.bank,codec,args.cache,encoding=args.encoding,sample_index=args.sample_index)
     phrase = renderer.prepare(score, flat=args.flat, tuner=tuner, complete_cv=args.complete_cv)
     for message in describe(phrase.units):
         print(message)
@@ -161,6 +172,10 @@ def main(argv=None):
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
     scan.add_argument("--encoding", help="Fallback for unmarked text, e.g. cp932 or gb18030")
+    modes = sub.add_parser("unit-modes", help="Suggest pitched or unpitched rendering per voicebank interval")
+    modes.add_argument("source",type=Path)
+    modes.add_argument("destination",type=Path)
+    modes.add_argument("--encoding",help="Voicebank text encoding")
     loose = sub.add_parser("loose",help="Estimate one alias and timing per WAV, ignoring bank settings")
     loose.add_argument("source",type=Path)
     loose.add_argument("destination",type=Path)
@@ -185,7 +200,9 @@ def main(argv=None):
         cmd.add_argument("score", type=Path)
         cmd.add_argument("destination", type=Path)
         cmd.add_argument("--encoding", help="Voicebank text encoding")
-        cmd.add_argument("--sample-index",type=Path,help="Use an editable loose WAV index instead of oto.ini")
+        inputs = cmd.add_mutually_exclusive_group()
+        inputs.add_argument("--sample-index",type=Path,help="Use an editable loose WAV index instead of oto.ini")
+        inputs.add_argument("--unit-modes",type=Path,help="Use an editable pitched/material interval table")
         cmd.add_argument("--complete-cv", action="store_true",
                          help="Fill missing Japanese CVs using known attacks and vowels on the same layer")
         cmd.add_argument("--ust-encoding", help="UST text encoding")
@@ -236,6 +253,17 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
+    if args.action == "unit-modes":
+        from .unit_modes import save
+        try:
+            rows = save(args.source,dst,encoding=args.encoding)
+        except (ValueError,OSError) as error:
+            parser.error(str(error))
+        print(len(rows),"intervals,",sum(r["mode"]=="pitched" for r in rows),"pitched,",
+              sum(r["review"] for r in rows),"to review")
+        return
+    if args.action == "render" and args.unit_modes and (args.mode=="material" or args.pitch_head):
+        parser.error("Per-unit pitch selection requires a pitched V2 decoder.")
     if args.action in score_commands.COMMANDS or args.action in ("pitch-profile","onset-profile"):
         try:
             if args.action == "onset-profile":
