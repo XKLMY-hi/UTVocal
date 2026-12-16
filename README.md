@@ -48,6 +48,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [独立进程复算和同谱试听](docs/score-isolation.md)核实三条乐谱生成路径只读参数与模型。可另行加载有采样的两条对照路径。
 - [录音包络的短时补偿](docs/motion-recovery.md)在解码时可用 `render --recover-motion` 选用。对同一录音的变化方向有改善，对另一次演唱的变化方向没有显示出改善。
 - [纯乐谱生成的元音内动态](docs/variation.md)从训练歌中估计不同元音的短时变化。在 21 首测试歌曲上，变化分布更接近实唱，单次生成的变化方向仍难预测。
+- [限制元音内的缓慢漂移](docs/short-variation.md)减少了随机种子对元音中心的影响，另在 101 份整曲复算。
 - [多音阶个人谱形](docs/register-response.md)检查同一声库随音符变化的音色。部分歌手的高音更准，低音会退步，暂未设为默认。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
 - [同库乐音与敲击](docs/unit-modes.md)可分别指定合成方式，手绘音高只影响乐音。
