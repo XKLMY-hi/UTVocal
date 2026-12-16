@@ -4,9 +4,19 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 ## 当前进度
 
-当前重点是[首次歌声联合预训练](docs/svs-pretrain.md)。乐谱与波形两个阶段从零训练，保留独立音高预览和声库预处理。现有训练分区共 15.16 小时，其中具备可用日语乐谱的有 36.78 分钟。训练配方、短程预演和正式训练分别记录。
+首轮 48 kHz 歌声模型可以从日语 UST 自动预测起音、连音、跳进、强弱与持续音，用声库导入时提取的静态元音参数合成整句。这条路径在渲染时不读取声库 WAV，不调用原版 UTAU。
 
-此前本地的 [48 kHz V2 编解码器](docs/pretrain-results.md)训练至 96,000 步，验证集选中 94,000 步。该步数只属于旧编解码器。现阶段有两条可复核的路径。
+波形网络已训练 120,000 步，乐谱网络已训练 18,000 步。试听默认采用[预先锁定的权重](recipes/svs_first_lock.json)，分别取第 10,000 和 2,000 步。波形频谱验证最优在第 83,000 步，但直接替换后会加重低音区的 /i/ 与 /e/ 混淆。
+
+- [首轮演唱结果](docs/svs-results.md)包括 21 首留出乐谱、原版 UTAU 接收相同调教的对照、22 位外部歌手和三个声库的数值检查。现阶段最稳定的进步是连音，长音容易颤得过多，声库缺一整列元音时也容易唱错。
+- [本机使用](docs/svs-local.md)说明如何导入音色、预览自动调教、调低颤音、编辑音高与表情，以及生成 WAV。仓库不含推理权重、录音或个人声库参数。
+- [选型依据](docs/svs-selection.md)记录网络结构、分阶段训练和消融。[训练说明](docs/svs-pretrain.md)列出 15.16 小时训练数据的来源和复现步骤，其中能直接监督日语读谱的有 36.78 分钟。
+
+首轮模型已在 UTvTU 的 C# 程序集上验证音高编辑与音频回传，编辑器界面和播放尚未接入。常驻进程预热后，生成并回传 5 秒、48 kHz 音频的 P95 为 GTX 1050 Ti 约 133 ms、i5-6400 约 813 ms。首次启动和预热需约 7 至 8 秒。
+
+## 此前的本地实验
+
+此前本地的 [48 kHz V2 编解码器](docs/pretrain-results.md)训练至 96,000 步，验证集选中 94,000 步。该步数只属于旧编解码器。旧模型有两条可复核的路径。
 
 - **按声库已有采样合成**。日语 CV、VCV 和[零散 WAV](docs/loose.md)可提取声学控制、相位与神经残差，按谱面编辑时长、音高和[五条表情曲线](docs/v2-expression.md)。无固定音高的音效另有材质模式。
 - **根据乐谱生成**。从[少量元音及多音阶参考](docs/register-profile.md)保存本地音色参数，从[谱面预测声学轨迹](docs/score-acoustic.md)，再[生成神经残差和高频周期成分](docs/code-generation.md)。合成时不需要对应音节的录音。两条路径都可[预计算和手动修改音高](docs/tuning-pilot.md)。
@@ -15,7 +25,7 @@ UTVocal 是一个面向 UTAU 声库的神经歌声合成引擎项目。目标是
 
 首轮验证以日语 CV、VCV、零散采样和已有发音设计的无生物音源为主。GPU 档的目标是预处理和音高预测完成后，两秒内生成完整的五秒乐句。CPU 档保留本地离线合成能力。
 
-已通过本地 UTvTU 的 C# 程序集[往返验证音高与音频](docs/local-worker.md)。常驻进程预热后，5 秒乐句包含 48 kHz 音频回传的 P95 为 GTX 1050 Ti 约 105 ms、i5-6400 约 595 ms。首次启动及预热另需约 6 至 8 秒。尚未接入编辑器界面和播放。
+已通过本地 UTvTU 的 C# 程序集[往返验证音高与音频](docs/local-worker.md)。旧版 V2 常驻进程预热后，5 秒乐句包含 48 kHz 音频回传的 P95 为 GTX 1050 Ti 约 105 ms、i5-6400 约 595 ms。首次启动及预热另需约 6 至 8 秒。首轮歌声模型另行计时。尚未接入编辑器界面和播放。
 
 ## 运行现有实验
 
@@ -90,7 +100,8 @@ python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --ex
 | 歌声生成 | [混合声学表示](docs/acoustic-representation.md) · [神经音频编解码器](docs/neural-codec.md) |
 | 编辑器与数据 | [UTvTU 接入及素材候选](docs/utvtu-integration.md) |
 | 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) · [24,000 步规模试验](docs/v2-scale.md) |
-| 首次预训练 | [数据重建、训练和恢复](docs/pretrain.md) · [FP32 配方](recipes/pretrain.json) · [复核程序](experiments/review_pretrain.py) |
+| 首轮歌声预训练 | [两阶段训练](docs/svs-pretrain.md) · [模型选型](docs/svs-selection.md) · [独立评测](docs/svs-results.md) · [本机使用](docs/svs-local.md) |
+| V2 编解码器预训练 | [数据重建、训练和恢复](docs/pretrain.md) · [FP32 配方](recipes/pretrain.json) · [复核程序](experiments/review_pretrain.py) |
 | 联合声学训练 | [带谱日语语料](docs/joint-data.md) · [多歌手模型](docs/joint-acoustics.md) · [时序与元音训练](docs/refinement.md) · [整曲复核](docs/held-audio.md) |
 | 声库预处理 | [个人音色参数](docs/tract.md) · [参考校准](docs/spectral-calibration.md) · [音高过渡](docs/joint-pitch.md) · [个人音高建议](docs/relative-pitch.md) |
 | 乐句生成 | [从乐谱合成](docs/joint-render.md) · [升八度损失定位](docs/pitch-gallery.md) · [能量修正](docs/score-energy.md) · [常驻进程和 UTvTU 联调](docs/local-worker.md) |
