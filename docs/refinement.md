@@ -60,3 +60,5 @@ $compare = @("--runs","$root/syncA","$root/auxA","--checkpoint","outputs/v2/cont
 python experiments/audit_refinement.py @data @source @prior @ref @compare --split valid --out "$root/refine-A-valid.json"
 python experiments/audit_refinement.py @data @source @prior @ref @compare --split test --reserved outputs/singer/reserved.json --valid "$root/refine-A-valid.json" --out "$root/refine-A-test.json"
 ~~~
+
+后续[换气实验](breath.md)分别测试自动标记和手动给定位置下的收声情况。
