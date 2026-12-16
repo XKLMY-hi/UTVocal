@@ -160,6 +160,23 @@ class SingingTests(unittest.TestCase):
                                    detected_gain=-20.,coverage_points=50.,half_penalty_gain=10.))
         self.assertEqual(detection.decompose(b,a),{k:-v for k,v in parts.items()})
 
+    def test_common_pitch_intersects_both_outputs_and_the_reference_mask(self):
+        from experiments import svs_common_pitch as common
+        a = np.array([np.nan,75.,300.,50.,0.])
+        b = np.array([0.,np.nan,50.,60.,1200.])
+        ref = np.zeros(5)
+        mask = np.arange(5)<4
+        row = common.overlap(a,b,ref,mask)
+        self.assertEqual(row,dict(n=4,shared=2,rule=125.,auto=55.,uncapped_rule=175.,
+                                  uncapped_auto=55.,hits_rule=1,hits_auto=1))
+        sums,d = common.paired([[dict(all=row)],[dict(all=row)]*2])
+        self.assertEqual(sums["all"],dict(n=12,shared=6,hits_rule=3,hits_auto=3))
+        self.assertEqual(d["all.capped"]["gain"],70.)
+        self.assertEqual(d["all.uncapped"]["gain"],120.)
+        self.assertEqual(d["all.within50"]["gain"],0.)
+        with self.assertRaises(ValueError):
+            common.overlap(a,b,ref,np.arange(5)<2)
+
     def test_detection_decomposition_preserves_weighting_and_rejects_undefined_means(self):
         a = dict(n=10,measured=9,penalty=29.)
         b = dict(n=10,measured=10,penalty=20.)
