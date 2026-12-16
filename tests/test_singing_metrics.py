@@ -6,6 +6,7 @@ import numpy as np
 
 from experiments import svs_score_audio as bench,svs_singing as analysis,svs_phrasing as phr
 from experiments import svs_gestures as gestures,svs_wave_detail as detail
+from experiments import compare_svs_songs as contrast
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
 from utvocal.dsp import HOP,SR
 from utvocal.svs import balance,interpretation as ip,musicianship as mu
@@ -46,6 +47,16 @@ class SingingTests(unittest.TestCase):
         outcome = bench.distances(tests,np.zeros(5),np.array([True]*4+[False]))
         self.assertEqual(outcome,dict(n=4,measured=3,within50=1,over200=1,octave=1,penalty=125.))
         self.assertIsNone(bench.distances(tests,np.zeros(5),np.zeros(5,bool)))
+
+    def test_paired_bootstrap_uses_singers_as_clusters_and_entire_songs(self):
+        # Unequal song counts must not over-weight the second artist.
+        groups = [[dict(error=-2.)],[dict(error=1.) for _ in range(12)]]
+        x = contrast.paired(groups,100)
+        self.assertEqual(x["error"],dict(gain=-.5,low=-.5,high=-.5,wins=12,ties=0,
+                                         songs=13,nit=-2.,pjs=1.))
+        groups[0].append(dict(error=float("nan")))
+        with self.assertRaises(ValueError):
+            contrast.paired(groups,100)
 
     def test_phrase_dynamics_are_gain_invariant_but_silence_counts(self):
         y = np.array([-30.,-20.,-19.,-28.])
