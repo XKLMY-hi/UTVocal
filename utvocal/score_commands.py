@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 
-COMMANDS = ("profile", "score-plan", "score-render")
+COMMANDS = ("profile", "score-plan", "score-render", "joint-profile")
 FORMAT = "utvocal.score_pitch.v1"
 
 
@@ -30,9 +30,10 @@ def register(sub, add_peak_argument):
         "Calibrate a private vowel profile from isolated Japanese vowels",
         "Predict a score-aligned absolute pitch curve without a voicebank",
         "Synthesize a Japanese score without target CV recordings (.json for metrics or .wav)",
+        "Prepare the private five-vowel code for a joint model, from pitched CV, VCV or labeled WAVs",
     ), strict=True):
         cmd = sub.add_parser(name, help=help_text)
-        if name == "profile":
+        if name in ("profile", "joint-profile"):
             cmd.add_argument("bank", type=Path)
             cmd.add_argument("--encoding")
             cmd.add_argument("--sample-index", type=Path)
@@ -42,17 +43,30 @@ def register(sub, add_peak_argument):
             group.add_argument("--register-suffix", action="append",
                                help="Repeat for separate pitched layers of the same voice and style")
             cmd.add_argument("--vowels", default="aiueo", help="Subset of aiueo to use for calibration")
-            cmd.add_argument("--method", choices=("warp", "additive", "scalar", "adaptive"), default="warp")
-            cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar or adaptive calibration")
+            if name == "profile":
+                cmd.add_argument("--method", choices=("warp", "additive", "scalar", "adaptive"), default="warp")
+                cmd.add_argument("--singer-prior", type=Path, help="Trained gain table for scalar or adaptive calibration")
+            else:
+                cmd.add_argument("--field", type=Path, required=True)
         else:
             cmd.add_argument("score", type=Path)
             cmd.add_argument("--ust-encoding")
         cmd.add_argument("destination", type=Path)
+        if name == "joint-profile":
+            continue
         cmd.add_argument("--timing", type=Path, required=True)
         cmd.add_argument("--tuner", type=Path, required=True)
+        if name == "score-plan":
+            cmd.add_argument("--breath-model", type=Path, help="Suggest editable breaths. All flags start off")
         if name != "score-plan":
-            cmd.add_argument("--frame", type=Path, required=True)
-            cmd.add_argument("--temporal", type=Path, required=True)
+            model = cmd.add_mutually_exclusive_group(required=True)
+            model.add_argument("--frame", type=Path, help="Frame predictor, requires --temporal")
+            if name == "score-render":
+                model.add_argument("--joint-model", type=Path, help="Refined joint predictor, requires --field")
+                cmd.add_argument("--field", type=Path, help="Original vowel field of the joint predictor")
+                cmd.add_argument("--anchor", choices=("none", "soft", "center", "mean50", "mean75", "mean100"),
+                                 help="Optional envelope correction for the joint predictor")
+            cmd.add_argument("--temporal", type=Path, required=name == "profile")
             cmd.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
         if name == "score-render":
             cmd.add_argument("--profile", type=Path)
@@ -78,11 +92,9 @@ def settings(score, timing, tuner, timing_sha, tuner_sha):
                 lead=lead, samples=score.samples, rate=SR, hop=HOP, cents_from_A4=pitch.tolist())
 
 
-def with_settings(voice, score, state):
-    from . import acoustic
+def landmarks(voice, score, state):
     from .articulation import from_score
     from .dsp import HOP, SR
-    from .performance import Prediction, segments
     from .score import score_key
     notes = from_score(score)
     marks = voice.timing.predict(notes)
@@ -96,6 +108,15 @@ def with_settings(voice, score, state):
     if (not isinstance(curve, list) or len(curve) != (lead+score.samples+HOP-1)//HOP
             or any(type(x) not in (int, float) or not -6900 <= x <= 5800 for x in curve)):
         raise ValueError("Use a complete array of finite absolute cents relative to A4")
+    return notes, marks, lead, key, curve
+
+
+def with_settings(voice, score, state):
+    from . import acoustic
+    from .performance import Prediction, segments
+    notes, marks, lead, key, curve = landmarks(voice, score, state)
+    if "breaths" in state:
+        raise ValueError("Breath flags require --joint-model")
     # External values bypass tuning altogether. The acoustic network sees only
     # the score, so a manual pitch edit is independent of the reference profile.
     plan = acoustic.design(notes, marks, score.samples, lead=lead, pitch=curve)
@@ -118,15 +139,29 @@ def run(args, export_wave):
     audio = dst.suffix.lower() == ".wav" and args.action == "score-render"
     if not audio and dst.suffix.lower() != ".json":
         raise ValueError("Use .json for profiles, pitch curves and reports, or .wav for score-render")
-    if args.action != "profile":
+    if args.action not in ("profile", "joint-profile"):
         score = read_ust(args.score, args.ust_encoding)
     elif dst.resolve().is_relative_to(args.bank.resolve()):
         raise ValueError("Keep private profiles outside the bank")
     if args.action == "score-plan":
-        state = settings(score, Timing.load(args.timing), Tuner.load(args.tuner),
+        timing = Timing.load(args.timing)
+        state = settings(score, timing, Tuner.load(args.tuner),
                          sha256(args.timing), sha256(args.tuner))
+        if args.breath_model:
+            from .joint.render import suggestions
+            state["breaths"] = suggestions(score, timing, args.breath_model)
         save_report(dst, state)
         print(len(state["cents_from_A4"]), "absolute pitch frames, lead", state["lead"], "samples")
+        return
+    if args.action == "joint-profile":
+        from . import loose, voicebank
+        from .joint.profile import collect
+        report = (loose.read(args.bank, args.sample_index) if args.sample_index
+                  else voicebank.scan(args.bank, args.encoding))
+        profile, notes = collect(args.bank, report, args.field, note=args.note, suffix=args.suffix,
+                                 layers=args.register_suffix, vowels=args.vowels)
+        profile.save(dst)
+        print("Private vowel grid counts (a i u e o)", profile.coverage, notes)
         return
 
     import time
@@ -137,7 +172,17 @@ def run(args, export_wave):
     from .expression import Expression
     from .runtime_v2 import V2Codec
     torch.set_num_threads(4)
-    voice = performance.PairedVoice(args.frame, args.temporal, args.timing, args.tuner, args.device)
+    joint = args.action == "score-render" and args.joint_model is not None
+    if joint:
+        if not args.field or args.temporal:
+            raise ValueError("Pair --joint-model only with --field")
+        from .joint.render import Engine
+        voice = Engine(args.joint_model, args.field, args.timing, args.tuner,
+                       args.profile, args.anchor, device=args.device)
+    else:
+        if not args.temporal or getattr(args, "field", None) or getattr(args, "anchor", None):
+            raise ValueError("Pair --frame with --temporal. --anchor and --field require --joint-model")
+        voice = performance.PairedVoice(args.frame, args.temporal, args.timing, args.tuner, args.device)
     if args.action == "profile":
         report = (loose.read(args.bank, args.sample_index) if args.sample_index
                   else voicebank.scan(args.bank, args.encoding))
@@ -186,10 +231,13 @@ def run(args, export_wave):
     texture = code_texture.load(codec, args.texture, args.code_model)
     upper = code_texture.Upper.load(codec, args.upper_model) if args.upper_model else None
     high_grid.configure(codec, args.high_grid)
-    profile = registers.load(args.profile) if args.profile else None
+    profile = registers.load(args.profile) if args.profile and not joint else None
     start = time.perf_counter()
-    p = (voice.prepare(score) if args.pitch is None
-         else with_settings(voice, score, json.loads(args.pitch.read_text(encoding="utf-8-sig"))))
+    if args.pitch is None:
+        p = voice.prepare(score)
+    else:
+        state = json.loads(args.pitch.read_text(encoding="utf-8-sig"))
+        p = voice.prepare(score, state) if joint else with_settings(voice, score, state)
     if profile is not None:
         p = registers.adapt(profile, voice, p, score)
     expr = Expression.load(args.expressions, score, p.plan.lead) if args.expressions else None
@@ -214,5 +262,7 @@ def run(args, export_wave):
                     device=args.device, samples=len(y), rate=SR, lead=p.plan.lead, high_grid=args.high_grid,
                     rms=float(np.sqrt(np.mean(y.astype(float)**2))), peak=float(np.max(abs(y))),
                     preparation_ms=(ready-start)*1000, render_ms=elapsed*1000)
+        if joint:
+            info.update(anchor=voice.anchor, timing=voice.proof["timing"], tuner=voice.proof["tuner"])
         save_report(dst, info)
     print(f"{len(y)} samples at {SR} Hz, lead {p.plan.lead}, render {elapsed*1000:.1f} ms")

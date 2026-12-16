@@ -69,14 +69,22 @@ def run(a):
         return y, timing(durations)
 
     t0 = perf_counter()
-    voice = performance.PairedVoice(a.frame, a.temporal, a.timing, a.tuner, a.device)
+    joint = a.joint_model is not None
+    if joint:
+        from utvocal.joint.render import Engine
+        voice = Engine(a.joint_model, a.field, a.timing, a.tuner, a.profile, a.anchor, device=a.device)
+    else:
+        voice = performance.PairedVoice(a.frame, a.temporal, a.timing, a.tuner, a.device)
     codec = V2Codec(a.checkpoint, a.device)
     texture = code_texture.load(codec, a.texture, a.code_model)
+    upper = code_texture.Upper.load(codec, a.upper_model) if a.upper_model else None
     high_grid.configure(codec, a.high_grid)
-    profile = registers.load(a.profile) if a.profile else None
+    profile = registers.load(a.profile) if a.profile and not joint else None
     score = read_ust(a.score)
 
     def precompute():
+        if joint:
+            return voice.preview(score)
         return score_commands.settings(score, voice.timing, voice.tuner,
                                        voice.proof["timing"], voice.proof["tuner"])
 
@@ -91,12 +99,12 @@ def run(a):
         raise ValueError("Timing or pitch preview changed")
 
     def render(settings=state, *, cues=prompts):
-        # Deliberately recompute timing, phoneme features, both acoustic models,
+        # Deliberately recompute timing, phoneme features, acoustic inference,
         # voice adaptation and PCM every time. No finished-frame or audio cache.
-        result = score_commands.with_settings(voice, score, settings)
+        result = voice.prepare(score, settings) if joint else score_commands.with_settings(voice, score, settings)
         if profile is not None:
             result = registers.adapt(profile, voice, result, score)
-        return performance.synthesize(codec, result, kind=texture, expression=expr, techniques=cues)
+        return performance.synthesize(codec, result, kind=texture, expression=expr, techniques=cues, upper=upper)
 
     if a.device == "cuda":
         torch.cuda.reset_peak_memory_stats()
@@ -129,6 +137,9 @@ def run(a):
                   seconds=len(y)/SR, rtf_p95=times["p95"]*SR/(1000*len(y)), pitch=metrics,
                   edit=edit, peak=float(abs(y).max()), gpu_allocated=gpu, texture=a.texture, device=a.device,
                   grid=a.high_grid, torch=str(torch.__version__), threads=torch.get_num_threads(), inputs=source)
+    report["acoustic"] = "joint" if joint else "paired"
+    if joint:
+        report["anchor"] = voice.anchor
     if prompts is not None:
         baseline = render(cues=None)
         report["without_techniques"] = interiors(score, lead, curve, baseline)
@@ -139,8 +150,14 @@ def run(a):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--score", type=Path, default=Path("examples/sora.ust"))
-    for name in ("frame", "temporal", "timing", "tuner", "checkpoint", "out"):
+    for name in ("timing", "tuner", "checkpoint", "out"):
         parser.add_argument("--"+name, type=Path, required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--frame", type=Path)
+    group.add_argument("--joint-model", type=Path)
+    parser.add_argument("--temporal", type=Path)
+    parser.add_argument("--field", type=Path)
+    parser.add_argument("--anchor", choices=("none", "soft", "center", "mean50", "mean75", "mean100"))
     parser.add_argument("--profile", type=Path)
     parser.add_argument("--expressions", type=Path)
     score_commands.add_texture(parser)
@@ -150,6 +167,9 @@ if __name__ == "__main__":
     score_commands.add_grid(parser)
     score_commands.add_techniques(parser)
     args = parser.parse_args()
+    if (bool(args.frame) != bool(args.temporal) or bool(args.joint_model) != bool(args.field)
+            or args.anchor and not args.joint_model):
+        parser.error("Use --frame and --temporal, or --joint-model and --field with an optional --anchor")
     if args.out.exists() or args.out.suffix.lower() != ".json" or min(args.runs, args.threads) < 1:
         parser.error("Supply a fresh report path and positive runs and threads")
     torch.set_num_threads(args.threads)
