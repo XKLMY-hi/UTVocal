@@ -11,6 +11,7 @@ from ..joint import options,onset_import,render
 from ..score import read_ust
 from . import artifact,balance,checks,fixture,interpretation,nuance,precision,syllables,training
 from .runtime import Engine
+from .preview import propose
 
 
 def device(p,*,training=False):
@@ -82,6 +83,9 @@ def parser():
         a.add_argument("--model",type=Path,required=True)
         options.propose(a)
         a.add_argument("--breath-model",type=Path)
+        if cmd=="plan":
+            a.add_argument("--vibrato-scale",type=float,default=1.,
+                           help="Scale sustained pitch during preview only (0 to 1, default 1)")
         if cmd=="render":
             a.add_argument("--pitch",type=Path,help="Complete pre-planned or edited pitch JSON")
             a.add_argument("--expressions",type=Path)
@@ -116,7 +120,8 @@ def sing(a):
         state = json.loads(a.pitch.read_text(encoding="utf-8-sig"),object_pairs_hook=expression.unique_keys)
     else:
         style = Proposal.load(a.pitch_profile,a.pitch_detail) if a.pitch_profile else None
-        state = engine.preview(score,pitch_style=style,breath_path=a.breath_model)
+        state = propose(engine,score,vibrato_scale=a.vibrato_scale if is_plan else 1.,
+                        pitch_style=style,breath_path=a.breath_model)
     if is_plan:
         score_commands.save_report(a.destination,state)
         print(len(state["cents_from_A4"]),"pitch frames, lead",state["lead"],"samples")

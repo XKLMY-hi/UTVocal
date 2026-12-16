@@ -238,6 +238,7 @@ class Pipeline(unittest.TestCase):
         modulated = Engine(target)
         self.assertEqual(modulated.metadata["format"],artifact.MODULATED)
         proposal = modulated.preview(self.sheet)
+        self.check_vibrato_preview(target,modulated,proposal)
         with patch.object(modulated.performance,"curves",side_effect=AssertionError("Reran pitch model")):
             p = modulated.prepare(self.sheet,proposal)
             with self.assertRaises(ValueError):
@@ -248,6 +249,48 @@ class Pipeline(unittest.TestCase):
         training.atomic(folder/"report.json",dict(report,selected=3))
         with self.assertRaises(ValueError):
             ip.selected(folder)
+
+    def check_vibrato_preview(self,target,engine,original):
+        import argparse
+        from utvocal import bridge,resident
+        from utvocal.joint import modulation,voice_pitch
+        from utvocal.svs.preview import propose
+        parser = argparse.ArgumentParser()
+        resident.arguments(parser)
+        session = resident.Session(parser.parse_args(["--svs-model",str(target)]))
+        request = dict(score=bridge.serialize(self.sheet))
+        def preview(**options):
+            return session.dispatch("preview",dict(request,**options))[0]["plan"]
+        center = preview(vibrato_scale=0)
+        self.assertFalse(any(center["vibrato_driver"]))
+        self.assertTrue(any(original["vibrato_driver"]))
+        half = preview(vibrato_scale=.5)
+        self.assertEqual(preview(),original)
+        self.assertEqual(preview(vibrato_scale=1.),original)
+        self.assertEqual(half["syllable_db"],original["syllable_db"])
+        self.assertEqual(half["breaths"],original["breaths"])
+        self.assertAlmostEqual(half["vibrato_scale"],.5)
+        self.assertGreater(np.max(np.abs(half["vibrato_driver"])),0.)
+        self.assertLess(np.max(np.abs(half["vibrato_driver"])),np.max(np.abs(original["vibrato_driver"])))
+        for bad in (-.1,1.1,None,".2",True,float("nan"),float("inf")):
+            with self.assertRaises(ValueError):
+                preview(vibrato_scale=bad)
+        with self.assertRaises(ValueError):
+            session.dispatch("render",dict(request,plan=half,vibrato_scale=0.))
+        with patch.object(engine.performance,"curves",side_effect=AssertionError("Replanned pitch")):
+            edit = np.asarray(half["cents_from_A4"],np.float32)+25.
+            p = engine.prepare(self.sheet,dict(half,cents_from_A4=edit.tolist()))
+            np.testing.assert_array_equal(p.plan.pitch,edit)
+        style = voice_pitch.Proposal(modulation.Style(4,0.,3,3,5.,40.),"test","sustain")
+        plan = propose(engine,self.sheet,vibrato_scale=0.,pitch_style=style)
+        self.assertEqual(plan["cents_from_A4"],center["cents_from_A4"])
+        self.assertFalse(any(plan["vibrato_driver"]))
+        self.assertEqual(style.profile.depth,40.)
+        self.assertEqual(engine.preview(self.sheet),original)
+        path = self.root/"scaled.json"
+        with redirect_stdout(io.StringIO()):
+            main(["plan",str(self.song),str(path),"--model",str(target),"--vibrato-scale",".5"])
+        self.assertEqual(json.loads(path.read_bytes()),half)
 
     def test_stop_between_validations_and_refuse_stale_resume(self):
         recipe = checks.recipe("fixture")
@@ -357,6 +400,8 @@ class Pipeline(unittest.TestCase):
         self.assertIsNone(session.codec)
         doc = bridge.serialize(score.Score((score.Note("か",64,0,48000),),48000))
         preview,_ = session.dispatch("preview",dict(score=doc))
+        with self.assertRaises(ValueError):
+            session.dispatch("preview",dict(score=doc,vibrato_scale=.2))
         lead = preview["plan"]["lead"]
         self.assertGreater(lead,120)
         self.assertFalse(preview["editable"][0])

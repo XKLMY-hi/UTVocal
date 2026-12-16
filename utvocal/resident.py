@@ -139,10 +139,12 @@ class Session:
             self.info["effort"] = self.effort.fingerprint
         self.info["load_ms"] = 1000.*(perf_counter()-tic)
 
-    def plan(self, score, index=0):
+    def plan(self, score, index=0, *, vibrato_scale=1.):
         engine = self.voices[index]
         if self.svs:
-            return engine.preview(score,pitch_style=self.proposals[index] if self.proposals else None)
+            from .svs.preview import propose
+            return propose(engine,score,vibrato_scale=vibrato_scale,
+                           pitch_style=self.proposals[index] if self.proposals else None)
         if self.transitions:
             state = self.transitions.preview(score, engine.timing, engine.proof["timing"], engine.proof["tuner"])
         else:
@@ -153,10 +155,10 @@ class Session:
     def dispatch(self, op, data, cancel=None):
         checkpoint(cancel)
         if op == "preview":
-            allowed(data, ["score"], ("voice",))
+            allowed(data, ["score"], ("voice", "vibrato_scale") if self.svs else ("voice",))
             score = bridge.parse(data["score"])
             index = bridge.integer(data.get("voice", 0), 0, len(self.voices)-1)
-            state = self.plan(score, index)
+            state = self.plan(score, index, vibrato_scale=data.get("vibrato_scale", 1.))
             editable = bridge.editable(score, self.voices[0].timing, state["lead"])
             return dict(plan=state, editable=editable, voice=index), None
         if op != "render":

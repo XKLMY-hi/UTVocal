@@ -37,6 +37,17 @@ $py = ".\.venv\Scripts\python.exe"
 - `examples/sora.expression.json` 只适配示例谱面。五条曲线是张力、力度、声带紧张度、性别和气声。张力调节明亮与冲劲，声带紧张度调整从松到挤压的质感。导出音频若超过 −1 dBFS，默认整句等比例衰减。
 - 如需从声库估计起音习惯，先用 `python -m utvocal pitch-profile` 生成单独的参数文件，再在 `plan` 阶段指定 `--pitch-profile`。普通音色导入不会自动改变谱面调教。
 
+## 长音颤得太多时
+
+首轮模型很容易在长音中加入明显颤音。可以先用同一段乐谱试一次四分之一深度，比较开头和末尾。以下两条命令可以在平均音色示例之后直接运行。已导入个人声库时，给第二条加上 `--profile local/voice.json`。
+
+~~~powershell
+& $py -m utvocal.svs plan examples/sora.ust local/light.json --model inference --vibrato-scale 0.25 --threads 2
+& $py -m utvocal.svs render examples/sora.ust local/light.wav --model inference --pitch local/light.json --threads 2
+~~~
+
+`--vibrato-scale` 只用于生成预览。1 保留原设定，0 关闭额外的周期颤动，仍保留起音与音符间的过渡。介于二者之间的数值按比例调整颤动深度。若已启用个人声库的持续音习惯，也会对它应用一次相同比例。0.25 是用于听取差异的示例值。渲染会直接使用已确认的预览，不会再次调整。
+
 ## 检查和常驻运行
 
 ~~~powershell
