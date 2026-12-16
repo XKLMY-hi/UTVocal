@@ -145,9 +145,11 @@ def score_command(args, parser):
 
 def main(argv=None):
     from . import score_commands
+    from .joint import options
     parser = argparse.ArgumentParser(description="UTVocal 48 kHz research codec")
     sub = parser.add_subparsers(dest="action", required=True)
     score_commands.register(sub, add_peak_argument)
+    options.register(sub.choices)
     scan = sub.add_parser("scan", help="Inventory a classic voicebank or WAV folder")
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
@@ -227,6 +229,8 @@ def main(argv=None):
         parser.error(f"Refusing to overwrite {dst}")
     if args.action in score_commands.COMMANDS:
         try:
+            if options.run(args):
+                return
             return score_commands.run(args, export_wave)
         except (ValueError, OSError) as error:
             parser.error(str(error))
