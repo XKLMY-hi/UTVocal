@@ -9,6 +9,7 @@ from experiments import svs_gestures as gestures,svs_wave_detail as detail
 from experiments import compare_svs_songs as contrast
 from experiments import svs_diction as diction,initial_probe as phone
 from experiments import svs_transfer as transfer
+from experiments import svs_dynamics as dynamics,svs_vowel_edges as edges
 from utvocal import acoustic as am,analysis_v2 as ac,articulation as art,score
 from utvocal.dsp import HOP,SR
 from utvocal.svs import balance,interpretation as ip,musicianship as mu
@@ -46,6 +47,38 @@ class SingingTests(unittest.TestCase):
         np.testing.assert_array_equal(grid,other)
         with self.assertRaises(ValueError):
             transfer.readout(frames[:80],s,60)
+
+    def test_vowel_centers_and_attack_attribution(self):
+        marks = np.array([[0,0],[SR-4800,SR+480],[6*SR-1440,6*SR]])
+        windows,labels,notes,groups = edges.layout(self.items,marks,self.s.samples//HOP)
+        self.assertEqual(len(windows["written"]),3)
+        self.assertNotEqual(windows["aligned"][0],windows["written"][0])
+        np.testing.assert_array_equal(notes,[69,74,69])
+        orig = dict(written=labels,aligned=labels)
+        changed = dict(written=np.array([5,*labels[1:]]),aligned=labels)
+        stats = edges.aggregate(labels,groups,orig,changed)
+        self.assertEqual(stats["vowel/a"]["lost_but_aligned"],1)
+        self.assertEqual(stats["all"]["rejected"],1)
+        self.assertEqual(stats["all"]["center_lost"],0)
+
+    def test_gain_invariant_modulation_and_total_silence(self):
+        n = 120
+        x = np.zeros((n,ac.CHANNELS))
+        phase = np.arange(n)*2*np.pi*6./200.
+        x[:,ac.PITCH] = 51.*np.sin(phase)
+        x[:,ac.LEVEL] = -.5+.05*np.sin(phase)
+        x[:,ac.ACTIVE] = 1.
+        y = x.copy()
+        y[:,ac.LEVEL] += .06
+        y[:,ac.PITCH] += 700.
+        z = np.zeros_like(x)
+        g = {k:dynamics.changes(p,[(0,4,110)]) for k,p in zip(("human","match","silent"),(x,y,z))}
+        r = dynamics.compare(g)
+        self.assertGreater(r["match"]["pitch_am"]["sung"],.999)
+        self.assertLess(r["match"]["level10"]["mae"],1.e-6)
+        self.assertEqual(r["silent"]["coverage"]["mae"],1.)
+        self.assertEqual(r["silent"]["pitch_am"]["sung"],0.)
+        self.assertEqual(dynamics.reduce([r,r])["human"]["env40"]["n"],2)
 
     def test_exact_clock_and_leap(self):
         parts = list(bench.sections(self.s))
