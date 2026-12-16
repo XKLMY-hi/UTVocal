@@ -121,6 +121,37 @@ class Pipeline(unittest.TestCase):
             np.testing.assert_array_equal(before.controls[:,keep],after.controls[:,keep])
             with self.assertRaises(ValueError):
                 engine.prepare(self.sheet,dict(plan,relative_db=[1000.]*len(values)))
+        from utvocal.svs import accent
+        weights = np.zeros((accent.FEATURES,len(accent.POSITIONS)))
+        weights[1,:] = 2.
+        source = self.root/"accent.json"
+        stress = dict(format=accent.FORMAT,weights=weights.tolist(),register=True,
+                      data=meta["data"],partition=meta["partition"],clock=accent.clock_id(engine.timing),
+                      code=sha256(Path(accent.__file__)),selected="ridge",
+                      study=dict(flat=dict(score=4.),ridge=dict(score=3.)))
+        training.atomic(source,stress)
+        output = self.root/"sung"
+        opts = dict(performance=folder,breath=path,accent_model=source,expression_law="balanced")
+        with self.assertRaises(ValueError):
+            artifact.export(self.out/"wave",self.out/"score",output,amounts=ip.Amounts(dynamics=.8),**opts)
+        artifact.export(self.out/"wave",self.out/"score",output,**opts)
+        source.unlink()
+        engine = Engine(output)
+        self.assertEqual(engine.metadata["format"],artifact.SUNG)
+        from utvocal.svs import expressive
+        self.assertIsInstance(engine.wave,expressive.ExpressiveGenerator)
+        plan = engine.preview(self.sheet)
+        self.assertEqual(len(plan["syllable_db"]),len(self.sheet.notes))
+        self.assertNotIn("relative_db",plan)
+        with patch.object(accent.Linear,"predict",side_effect=AssertionError("Replanned intensity")):
+            before = engine.prepare(self.sheet,plan)
+            with self.assertRaises(ValueError):
+                engine.prepare(self.sheet,dict(plan,syllable_db=[]))
+            alt = dict(plan,syllable_db=(np.array(plan["syllable_db"])+4.).tolist())
+            after = engine.prepare(self.sheet,alt)
+            np.testing.assert_array_equal(before.plan.pitch,after.plan.pitch)
+            np.testing.assert_array_equal(before.controls[:,ac.ENV],after.controls[:,ac.ENV])
+            self.assertTrue(np.isfinite(engine.synthesize(after)).all())
         training.atomic(folder/"report.json",dict(report,selected=3))
         with self.assertRaises(ValueError):
             ip.selected(folder)

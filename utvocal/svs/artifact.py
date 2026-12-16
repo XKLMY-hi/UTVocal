@@ -8,7 +8,7 @@ import torch
 from ..articulation import Timing
 from ..joint import acoustics as ja, tract as tr
 from ..provenance import sha256
-from . import balance, config, interpretation as ip, storage, training
+from . import accent, balance, config, expressive, interpretation as ip, storage, training
 from .score_model import ScoreModel
 from .wave import Generator
 
@@ -18,6 +18,8 @@ FIELD = "field.json"
 WEIGHTS = "networks.pt"
 STAGES = ("wave","score")
 EXPRESSIVE = "utvocal.svs.inference.v2"
+SUNG = "utvocal.svs.inference.v3"
+FORMATS = (training.EXPORT,EXPRESSIVE,SUNG)
 
 
 def read_best(folder,stage):
@@ -50,17 +52,20 @@ class Pair:
     performance: object = None
     amounts: ip.Amounts | None = None
     breath: object = None
+    accent: object = None
 
 
 def checked(state,field,meta):
     recipe = config.Recipe.parse(meta["recipe"])
-    extended = meta["format"]==EXPRESSIVE
+    extended = "performance" in meta
+    modern = ("accent" in meta or "expression_law" in meta)
+    expected_format = SUNG if modern else EXPRESSIVE if extended else training.EXPORT
     expected = {"wave","score","table","timing","medians"}
     if extended:
         expected.add("performance")
-    if (set(state)!=expected or extended!=("performance" in meta)
+    if (set(state)!=expected or meta["format"]!=expected_format or ("accent" in meta and not extended)
             or meta.get("band_balance","none") not in balance.MODES
-            or meta["format"] not in (training.EXPORT,EXPRESSIVE)):
+            or ("expression_law" in meta and meta["expression_law"]!="balanced")):
         raise ValueError("Unexpected parameter groups")
     performance = amounts = breath = None
     if extended:
@@ -72,7 +77,8 @@ def checked(state,field,meta):
         if "breathing" in spec:
             breath = ip.breath_model(spec["breathing"])
     with torch.random.fork_rng(devices=[]):
-        wave = Generator(recipe.generator)
+        factory = expressive.ExpressiveGenerator if "expression_law" in meta else Generator
+        wave = factory(recipe.generator)
         score = ScoreModel(recipe.acoustic)
     for key,model in (("wave",wave),("score",score)):
         chosen = meta["selection"][key]
@@ -85,11 +91,18 @@ def checked(state,field,meta):
                 raise ValueError("Nonfinite "+key+" tensor")
         model.load_state_dict(state[key],strict=True)
         model.eval().requires_grad_(False)
-    return Pair(wave,score,field,Timing(state["timing"].numpy(),state["medians"].numpy()),
-                ja.table_check(state["table"].numpy()),meta,performance,amounts,breath)
+    clock = Timing(state["timing"].numpy(),state["medians"].numpy())
+    stress = None
+    if "accent" in meta:
+        if amounts.dynamics:
+            raise ValueError("Select one source of predicted intensity")
+        stress = accent.checked(meta["accent"],meta,clock)
+    return Pair(wave,score,field,clock,ja.table_check(state["table"].numpy()),meta,
+                performance,amounts,breath,stress)
 
 
-def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none"):
+def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balance="none",
+           accent_model=None,accent_amount=None,expression_law="original"):
     out = Path(out)
     if any(out.resolve().is_relative_to(Path(p).resolve()) for p in (wave,score,performance) if p is not None):
         raise ValueError("Use a separate export folder")
@@ -112,6 +125,15 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
             meta["performance"]["breathing"] = ip.read_breath(breath)
     elif amounts is not None or breath is not None:
         raise ValueError("Supply the performance model when exporting phrasing controls")
+    if accent_model is not None:
+        if performance is None:
+            raise ValueError("Supply the performance model when exporting accent controls")
+        meta["format"] = SUNG
+        meta["accent"] = accent.selected(accent_model,1. if accent_amount is None else accent_amount)
+    elif accent_amount is not None:
+        raise ValueError("An accent amount requires a validated model")
+    if expression_law!="original":
+        meta.update(format=SUNG,expression_law=expression_law)
     checked(state,field,meta)
     out.mkdir(parents=True,exist_ok=False)
     # Keep the field stable over checkpoints trained from the same data so a
@@ -126,7 +148,7 @@ def export(wave,score,out,*,performance=None,amounts=None,breath=None,band_balan
 def read(folder):
     path = Path(folder).resolve(strict=True)
     meta = json.loads((path/MANIFEST).read_text(encoding="utf8"))
-    if (meta.get("format") not in (training.EXPORT,EXPRESSIVE)
+    if (meta.get("format") not in FORMATS
             or any((path/k).resolve(strict=True)!=path/k for k in (FIELD,WEIGHTS,MANIFEST))
             or meta["sha256"]!={k:sha256(path/k) for k in (FIELD,WEIGHTS)}):
         raise ValueError("Changed or unrecognized standalone model")

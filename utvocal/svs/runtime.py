@@ -14,7 +14,7 @@ from ..dsp import HOP,SR
 from ..joint import acoustics as ja, phrasing, render, tract as tr
 from ..joint.profile import Profile
 from ..score import pitch_plan,score_key
-from . import artifact, balance, interpretation as ip, musicianship as mu, storage
+from . import accent, artifact, balance, interpretation as ip, musicianship as mu, storage
 
 
 class RelativePitch:
@@ -43,6 +43,7 @@ class Engine:
         self.timing = pair.clock
         self.tuner = RelativePitch(self.net.pitch,self.device)
         self.performance = self.breath = None
+        self.accent = pair.accent
         if pair.performance is not None:
             performer = mu.Performer(pair.performance,self.device)
             self.performance = ip.Interpretation(performer,self.tuner,pair.amounts)
@@ -81,6 +82,8 @@ class Engine:
                          lead=lead,samples=score.samples,rate=SR,hop=HOP,cents_from_A4=curve.tolist())
             if self.performance.amounts.dynamics:
                 state["relative_db"] = db.tolist()
+            if self.accent is not None:
+                state["syllable_db"] = self.accent.predict(items,marks).tolist()
             if self.breath is not None and breath_path is None:
                 identifier = self.metadata["performance"]["breathing"]["sha256"]
                 state["breaths"] = ip.suggestions(self.breath,items,marks,identifier)
@@ -113,6 +116,11 @@ class Engine:
         elif "relative_db" in state:
             raise ValueError("The selected model has no editable phrase intensity track")
         p = render.apply(am.controls(y,plan),seq,self.bank,self.anchor)
+        if self.accent is not None:
+            goal = accent.edits(state,len(items))
+            p = accent.apply(p,items,marks,lead,goal,self.metadata["accent"]["amount"])
+        elif "syllable_db" in state:
+            raise ValueError("The selected model has no syllable intensity controls")
         spans,nuclei = perf.segments(items,marks)
         return perf.Prediction(key,plan,p,spans,nuclei)
 

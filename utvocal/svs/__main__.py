@@ -45,6 +45,10 @@ def parser():
         save.add_argument("--"+name,type=Path,required=True)
     save.add_argument("--performance",type=Path,help="Validated score-only performance stage")
     save.add_argument("--breath-model",type=Path,help="Validated editable breathing proposals")
+    save.add_argument("--accent-model",type=Path,help="Validated score-only syllable intensity predictor")
+    save.add_argument("--accent-amount",type=float,help="Fraction of predicted gain to apply in (0,1]")
+    save.add_argument("--expression-law",choices=("original","balanced"),default="original",
+                      help="Balance pressure over the lowest pair of harmonics and shape breath noise")
     save.add_argument("--band-balance",choices=balance.MODES,default="none",
                       help="Match predicted low-band noise power to the adapted vowel envelope")
     for axis in ("center","sustain","dynamics"):
@@ -126,7 +130,8 @@ def main(argv=None):
         values = {k:getattr(a,k) for k in ("center","sustain","dynamics") if getattr(a,k) is not None}
         result = artifact.export(a.wave,a.score,a.out,performance=a.performance,
                                   amounts=Amounts(**values) if values else None,breath=a.breath_model,
-                                  band_balance=a.band_balance)
+                                  band_balance=a.band_balance,accent_model=a.accent_model,
+                                  accent_amount=a.accent_amount,expression_law=a.expression_law)
         print(checks.brief(dict(result["selection"],performance=result.get("performance",{}).get("step"))))
     elif a.action=="preflight":
         report = checks.system(a.device,a.precision,a.location)
