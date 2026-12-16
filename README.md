@@ -33,6 +33,7 @@ python experiments/codec_budget.py --device cpu --threads 4 --runs 30
 - [22 人独立研究评估](docs/kodoku.md)分开检查谱面与实唱的调性差异、自动音高、时序及跨歌曲的音色校准。
 - [纯乐谱生成](docs/score-acoustic.md)从日语谱面预测声学轨迹，可导入[孤立元音](docs/bank-transfer.md)补全没有录制的 CV。当前只对韵腹做个人音色校正。
 - [两位歌手的同谱复核](docs/parallel-songs.md)分别检查自动音高、时序和短参考校准的迁移效果。
+- [日语联合语料](docs/joint-data.md)、[跨音区的元音谱模型](docs/tract.md)和[联合声学模型](docs/joint-acoustics.md)用独立歌曲验证参考对合成的影响。[二阶段训练](docs/refinement.md)比较预测时序与额外歌手约束。
 - 当起音和韵腹在同层分别存在时，可选择[按原有采样补全缺少的 CV 组合](docs/cv-completion.md)，包括带发音标注的无音高材质。
 - [试验唱法曲线与完整计时](docs/techniques.md)支持强声、气声谱形和粗糙纹理。另见[真实发声、紧张度与低频保护测试](docs/voice-quality.md)。
 - [时间轴测试](experiments/utvtu_timeline.py)检查变速、前导时间、音高单位和 48 kHz 到 44.1 kHz 的转换。测试独立运行，不启动 UTvTU。
