@@ -7,6 +7,7 @@ import torch
 
 from .. import analysis_v2 as ac
 from . import adversarial as adv, wave, precision
+from .precision import ema,generator,parameters
 
 
 PROB = dict(vocalset=.44,nit=.13,pjs=.13,reclist=.13,texture=.09,lux=.08,fixture=1.)
@@ -68,11 +69,6 @@ class Crops:
         return (torch.as_tensor(np.stack(xs),device=device),torch.as_tensor(np.stack(ps),device=device))
 
 
-def generator(device,seed,step,part):
-    value = int(np.random.SeedSequence([seed,step,part,817]).generate_state(1)[0])
-    return torch.Generator(device=device).manual_seed(value)
-
-
 def augmentation(p,g):
     """Mild analysis mismatch in training, especially near noisy voiced transitions."""
     # Smooth the waveform-derived controls toward a finite-resolution score.
@@ -84,16 +80,6 @@ def augmentation(p,g):
     # Don't hide the intended true silence or smooth a pause into a vowel.
     out[...,ac.LEVEL] = p[...,ac.LEVEL]
     return out
-
-
-@torch.no_grad()
-def ema(target,source,step):
-    rate = min(.999,(1+step)/(10+step))
-    torch._foreach_lerp_(list(target.parameters()),list(source.parameters()),1.-rate)
-
-
-def parameters(network):
-    return sum(p.numel() for p in network.parameters())
 
 
 class WaveTask:
@@ -108,8 +94,7 @@ class WaveTask:
         self.average = deepcopy(self.net).requires_grad_(False).eval()
         self.objective = adv.Spectral().to(device)
         self.models = dict(wave=self.net,critics=self.critics,average=self.average)
-        self.optimizers = {k:torch.optim.AdamW(model.parameters(),lr=self.cfg.lr,betas=(.8,.99),
-                                               weight_decay=.01,foreach=False)
+        self.optimizers = {k:precision.adam(model,device,self.cfg.lr,(.8,.99))
                            for k,model in (("wave",self.net),("critics",self.critics))}
         self.info = dict(generator=parameters(self.net),discriminators=parameters(self.critics),
                          validation_windows=len(self.panel))
@@ -139,10 +124,11 @@ class WaveTask:
                 # Both networks see the same generator snapshot throughout an
                 # effective batch. Critic gradients accumulate only on detached audio.
                 self.critics.requires_grad_(True)
-                d = self.critics.objective(audio,fake,kind=self.kind)
+                d,ref = self.critics.objective(audio,fake,kind=self.kind,save_reference=True)
                 self.scaler.scale(d/n).backward()
                 self.critics.requires_grad_(False)
-                match = self.critics.match(audio,fake,kind=self.kind)
+                match = self.critics.match(audio,fake,kind=self.kind,reference=ref)
+                del ref
                 loss = loss+stage*(.08*match["adversarial"]+.25*match["features"])
                 metrics.update(match,critic=d.detach())
             self.scaler.scale(loss/n).backward()

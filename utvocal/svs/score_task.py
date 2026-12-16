@@ -10,7 +10,7 @@ from .. import analysis_v2 as ac, tuning
 from ..joint import acoustics as ja, tract as tr
 from . import score_data as sd, precision
 from .score_model import ScoreModel
-from .wave_task import ema,generator,parameters
+from .precision import ema,generator,parameters
 
 
 # Each group has one vote regardless of how many frequency bins it carries.
@@ -86,8 +86,7 @@ class ScoreTask:
         self.net = ScoreModel(recipe.acoustic).to(device)
         self.average = deepcopy(self.net).requires_grad_(False).eval()
         self.models = dict(score=self.net,average=self.average)
-        self.optimizers = dict(score=torch.optim.AdamW(self.net.parameters(),lr=self.cfg.lr,
-                                                       betas=(.9,.98),weight_decay=.01,foreach=False))
+        self.optimizers = dict(score=precision.adam(self.net,device,self.cfg.lr,(.9,.98)))
         self.scale = torch.as_tensor(ja.SCALE,dtype=torch.float32,device=device)
         self.info = dict(network=parameters(self.net),pitch=parameters(self.net.pitch),flow=parameters(self.net.flow),
                          validation_windows=len(self.panel),training_onsets=self.study.matched,

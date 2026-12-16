@@ -95,6 +95,22 @@ class NetworkTests(unittest.TestCase):
         new.load_state_dict(scale.state_dict())
         self.assertEqual(scale.state_dict(),new.state_dict())
 
+    def test_detached_features_match_frozen_reference_and_waveform_gradient(self):
+        from utvocal.svs.adversarial import Critics
+        net = Critics(checks.recipe("fixture").critics)
+        real = torch.randn(2,4096)
+        fake = torch.randn_like(real,requires_grad=True)
+        d,refs = net.objective(real,fake,save_reference=True)
+        d.backward()
+        self.assertIsNone(fake.grad)
+        self.assertFalse(any(v.requires_grad for ref in refs for v in ref))
+        net.requires_grad_(False)
+        def gradient(ref):
+            terms = net.match(real,fake,reference=ref)
+            value = terms["features"]+terms["adversarial"]
+            return value,torch.autograd.grad(value,fake)[0]
+        torch.testing.assert_close(gradient(refs),gradient(None),atol=1.e-6,rtol=1.e-5)
+
     def test_measured_pitch_never_used_as_carrier(self):
         _,_,data = fixture.utterance(0,0)
         g = wave.Generator(checks.recipe("fixture").generator).eval()

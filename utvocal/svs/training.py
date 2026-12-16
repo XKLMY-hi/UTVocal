@@ -23,7 +23,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def fingerprint(stage):
     from .. import periodicity
-    modules = [storage,config,amp,analysis_v2,dsp,periodicity,expression,v2,wave,wave_task,adversarial]
+    modules = [storage,config,amp,analysis_v2,dsp,periodicity,expression,v2,wave,adversarial]
+    if stage=="wave":
+        modules.append(wave_task)
     if stage=="score":
         from .. import articulation,acoustic,tuning,score,vowel_prior
         from ..joint import sequence,tract,acoustics

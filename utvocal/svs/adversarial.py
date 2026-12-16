@@ -102,21 +102,29 @@ class Critics(nn.Module):
         layers += [Discriminator(config.width,size=k) for k in config.transforms]
         self.layers = nn.ModuleList(layers)
 
-    def objective(self,real,fake,*,kind="fp32"):
+    def objective(self,real,fake,*,kind="fp32",save_reference=False):
         x = torch.cat((real.detach(),fake.detach()))
-        losses = []
+        losses,reference = [],[]
         for disc in self.layers:
-            pos,neg = disc(x,kind)[0].chunk(2)
+            logits,features = disc(x,kind)
+            pos,neg = logits.chunk(2)
             losses.append((1.-pos).relu().mean()+(1.+neg).relu().mean())
-        return torch.stack(losses).mean()
+            if save_reference:
+                # No batch normalization, dropout or update between the two passes.
+                reference.append([v[:len(real)].detach() for v in features])
+        value = torch.stack(losses).mean()
+        return (value,reference) if save_reference else value
 
-    def match(self,real,fake,*,kind="fp32"):
+    def match(self,real,fake,*,kind="fp32",reference=None):
         if any(p.requires_grad for p in self.parameters()):
             raise ValueError("Freeze discriminator parameters before generator matching")
         similarity,judgement = [],[]
-        for disc in self.layers:
-            with torch.no_grad():
-                _,ref = disc(real,kind)
+        for i,disc in enumerate(self.layers):
+            if reference is None:
+                with torch.no_grad():
+                    _,ref = disc(real,kind)
+            else:
+                ref = reference[i]
             score,gen = disc(fake,kind)
             judgement.append(-score.mean())
             diffs = []
