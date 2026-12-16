@@ -5,6 +5,7 @@ import numpy as np
 
 from experiments import original_reference as ref
 from experiments import compare_vowels_v2 as panel, worldline_reference as world
+from experiments import engine_summary as combined
 
 
 def measurements():
@@ -26,6 +27,22 @@ def measurements():
 
 
 class OriginalTests(unittest.TestCase):
+    def test_moving_classes_and_paired_changes(self):
+        values = []
+        for predictions in ((0, 0, 0), (1, 0, 0), (0, 0, 2), (1, 1, 1), (-1, -1, -1)):
+            values.append({s:{"raw":{"pred":q,"hit":q == 0}}
+                           for s, q in zip(panel.SHIFTS, predictions, strict=True)})
+        summary = combined.movement(values, "raw")
+        self.assertEqual(summary, {"all_correct":1, "stable_response":2, "down_lost":1, "up_lost":1})
+        self.assertEqual(combined.transition([False, True, True], [True, True, False]),
+                         {"improved":1, "regressed":1})
+        with self.assertRaises(ValueError):
+            combined.transition([False], [])
+        with self.assertRaises(ValueError):
+            combined.join({"a":1}, {}, {})
+        with self.assertRaises(ValueError):
+            combined.aggregate([])
+
     def test_no_bank_filenames_or_commands(self):
         item = dict(start_sample=4410, end_sample=35280, consonant_ms=72.3,
                     wav="bad command.wav", alias="unsafe flags")
