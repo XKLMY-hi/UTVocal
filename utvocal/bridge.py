@@ -70,7 +70,7 @@ def editable(score, timing, lead):
 
 
 def host_point(sample, rate):
-    """Nearest absolute output sample, ties to even even for negative origins."""
+    """Nearest absolute output sample. Round ties to even at positive and negative origins."""
     if type(rate) is not int or rate not in RATES:
         raise ValueError("Use 44.1 or 48 kHz")
     q, r = divmod(sample*rate, SR)

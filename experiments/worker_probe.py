@@ -25,11 +25,15 @@ from utvocal.score import read_ust, score_key
 
 KEYS = ("joint_model", "field", "timing", "tuner", "checkpoint", "profile", "intonation", "connection_style",
         "anchor", "singer_prior", "rough_model", "device", "threads", "texture", "code_model", "upper_model",
-        "high_grid")
+        "high_grid", "pitch_profile")
 
 
 def command(a):
     cmd = [sys.executable, "-u", "-m", "utvocal.worker"]
+    if a.bound_energy:
+        cmd.append("--bound-energy")
+    if a.pitch_detail:
+        cmd.extend(("--pitch-detail", a.pitch_detail))
     for key in KEYS:
         value = getattr(a, key)
         if value is not None:
@@ -147,6 +151,10 @@ def probe(a):
         # Replacing a voice must not mutate the precomputed pitch or first profile.
         switched = None
         if a.profile and len(a.profile) > 1:
+            second, _, _ = send("preview", 3, voice=1, score=phrase)
+            if (second["voice"] != 1 or second["editable"] != preview["editable"]
+                    or (a.pitch_profile and second["plan"]["pitch_evidence"] != ready["pitch_profiles"][1])):
+                raise ValueError("Wrong voice-specific pitch evidence")
             _, other, _ = send("render", 3, voice=1, plan=state, **info)
             switched = float(np.linalg.norm(y-other)/np.linalg.norm(y))
             if not switched:

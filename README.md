@@ -76,6 +76,9 @@ python experiments/check_phrase.py $bank --metrics-only --checkpoint $codec --ex
 | 编辑器与数据 | [UTvTU 接入及素材候选](docs/utvtu-integration.md) |
 | 训练与复核 | [素材来源与划分](docs/v2-corpus.md) · [潜变量容量](docs/v2-latent.md) · [声学条件与缺失代码](docs/v2-conditioning.md) · [24,000 步规模试验](docs/v2-scale.md) |
 | 首次预训练 | [数据重建、训练和恢复](docs/pretrain.md) · [FP32 配方](recipes/pretrain.json) · [复核程序](experiments/review_pretrain.py) |
+| 联合声学训练 | [带谱日语语料](docs/joint-data.md) · [多歌手模型](docs/joint-acoustics.md) · [时序与元音训练](docs/refinement.md) · [整曲复核](docs/held-audio.md) |
+| 声库预处理 | [个人音色参数](docs/tract.md) · [参考校准](docs/spectral-calibration.md) · [音高过渡](docs/joint-pitch.md) · [个人音高建议](docs/relative-pitch.md) |
+| 乐句生成 | [从乐谱合成](docs/joint-render.md) · [升八度损失定位](docs/pitch-gallery.md) · [能量修正](docs/score-energy.md) · [常驻进程和 UTvTU 联调](docs/local-worker.md) |
 | 移调与带宽 | [音高检测](docs/periodicity.md) · [带宽校正](docs/v2-bandwidth.md) · [高次谐波](docs/v2-upper-pitch.md) · [混合噪声](docs/v2-noise.md) |
 | 身份和元音验证 | [V1 误差定位](docs/decoupling.md) · [包络插值](docs/v2-envelope.md) · [跨音区与缺元音](docs/v2-transfer.md) · [真实高音](docs/v2-high-vowels.md) |
 | 独立对照 | [录音设备与音色](docs/recording-channel.md) · [外部基频标注](docs/periodicity.md) · [未录制的日语 CV](docs/bank-transfer.md) |

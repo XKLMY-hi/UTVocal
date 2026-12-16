@@ -6,10 +6,34 @@ from pathlib import Path
 from ..provenance import sha256
 
 
+DETAILS = ("attack","sustain","both")
+
+
+def register_pitch(sub):
+    p = sub.add_parser("pitch-profile", help="Estimate relative attack and sustained pitch from isolated vowels")
+    p.add_argument("bank", type=Path)
+    p.add_argument("destination", type=Path)
+    p.add_argument("--encoding")
+    p.add_argument("--sample-index", type=Path)
+    p.add_argument("--vowels", default="aiueo")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--note", help="Use prefix.map at the requested note")
+    g.add_argument("--suffix", action="append", help="Repeat for layers of the same singer and delivery")
+
+
+def propose(parser, *, multiple=False):
+    parser.add_argument("--pitch-profile", type=Path, action="append" if multiple else "store",
+                        help="Optional relative pitch profile. Use one per preloaded voice")
+    parser.add_argument("--pitch-detail", choices=DETAILS, help="Pitch evidence to use (default attack)")
+
+
 def register(commands):
     commands["joint-profile"].add_argument(
         "--atlas", type=Path, help="Test spectral scaling on reference vowels before importing the voice")
     plan = commands["score-plan"]
+    propose(plan)
+    commands["score-render"].add_argument("--bound-energy", action="store_true",
+        help="Limit conflicting upper harmonic power targets on joint score voices")
     plan.add_argument("--intonation", type=Path, help="Use a joint transition model to replace the default preview")
     plan.add_argument("--connection-style", type=float, help="Interpolate two pitch styles from 0 to 1 (default 0.5)")
 
@@ -63,29 +87,48 @@ def import_profile(a):
 
 def run(a):
     """Return true if an extended preparation option consumed this command."""
+    if a.action == "pitch-profile":
+        from . import voice_pitch
+        voice_pitch.run(a)
+        return True
+    if a.action == "score-render" and a.bound_energy:
+        if not a.joint_model or a.high_grid != "point":
+            raise ValueError("--bound-energy requires --joint-model and the standard harmonic grid")
+        a.high_grid = "limit"
+        return False
     if a.action == "joint-profile" and a.atlas:
         if a.destination.suffix.lower() != ".json":
             raise ValueError("Write private profiles as JSON")
         import_profile(a)
         return True
     if a.action == "score-plan":
+        if not a.pitch_profile and a.pitch_detail:
+            raise ValueError("--pitch-detail requires --pitch-profile")
         if not a.intonation:
             if a.connection_style is not None:
                 raise ValueError("--connection-style requires --intonation")
-            return False
+            if not a.pitch_profile:
+                return False
         from .. import articulation, score_commands
         from ..score import read_ust
         if a.destination.suffix.lower() != ".json":
             raise ValueError("Write pitch curves as JSON")
         s = read_ust(a.score, a.ust_encoding)
         default = sha256(a.tuner)
-        model = Transitions.load(a.intonation, default, a.connection_style)
         timing = articulation.Timing.load(a.timing)
-        state = model.preview(s, timing, sha256(a.timing), default)
+        if a.intonation:
+            model = Transitions.load(a.intonation, default, a.connection_style)
+            state = model.preview(s, timing, sha256(a.timing), default)
+        else:
+            from ..tuning import Tuner
+            state = score_commands.settings(s, timing, Tuner.load(a.tuner), sha256(a.timing), default)
+        if a.pitch_profile:
+            from .voice_pitch import Proposal
+            state = Proposal.load(a.pitch_profile, a.pitch_detail).preview(state, s)
         if a.breath_model:
             from .render import suggestions
             state["breaths"] = suggestions(s, timing, a.breath_model)
         score_commands.save_report(a.destination, state)
-        print(len(state["cents_from_A4"]), "pitch frames, connection style", model.amount)
+        print(len(state["cents_from_A4"]), "pitch frames, lead", state["lead"], "samples")
         return True
     return False

@@ -150,6 +150,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action", required=True)
     score_commands.register(sub, add_peak_argument)
     options.register(sub.choices)
+    options.register_pitch(sub)
     scan = sub.add_parser("scan", help="Inventory a classic voicebank or WAV folder")
     scan.add_argument("source", type=Path)
     scan.add_argument("destination", type=Path)
@@ -227,7 +228,7 @@ def main(argv=None):
     dst = args.destination
     if dst.exists():
         parser.error(f"Refusing to overwrite {dst}")
-    if args.action in score_commands.COMMANDS:
+    if args.action in score_commands.COMMANDS or args.action == "pitch-profile":
         try:
             if options.run(args):
                 return

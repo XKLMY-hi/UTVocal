@@ -21,6 +21,7 @@ from .texture import Texture
 
 def arguments(parser):
     from . import score_commands
+    from .joint.options import propose
     from .joint.render import MODES
     for k in ("joint-model", "field", "timing", "tuner", "checkpoint"):
         parser.add_argument("--"+k, type=Path, required=True)
@@ -28,6 +29,8 @@ def arguments(parser):
                         help="Repeat to preload multiple private voice codes, indexed from zero")
     parser.add_argument("--intonation", type=Path)
     parser.add_argument("--connection-style", type=float)
+    propose(parser, multiple=True)
+    parser.add_argument("--bound-energy", action="store_true", help="Limit upper oscillator power correction")
     parser.add_argument("--anchor", choices=MODES, default="none")
     parser.add_argument("--singer-prior", type=Path)
     parser.add_argument("--rough-model", type=Path)
@@ -71,38 +74,54 @@ class Session:
             raise ValueError("Choose a transition model with --connection-style")
         self.transitions = (Transitions.load(a.intonation, base.proof["tuner"], a.connection_style)
                             if a.intonation else None)
+        self.proposals = []
+        if a.pitch_profile:
+            from .joint.voice_pitch import Proposal
+            if len(a.pitch_profile) != len(self.voices):
+                raise ValueError("Provide a pitch profile for each loaded voice, in the same order")
+            self.proposals = [Proposal.load(path, a.pitch_detail) for path in a.pitch_profile]
+        elif a.pitch_detail:
+            raise ValueError("--pitch-detail requires --pitch-profile")
+        if a.bound_energy and a.high_grid != "point":
+            raise ValueError("Use --bound-energy with the standard oscillator grid")
         self.codec = V2Codec(a.checkpoint, a.device)
-        high_grid.configure(self.codec, a.high_grid)
+        grid = "limit" if a.bound_energy else a.high_grid
+        high_grid.configure(self.codec, grid)
         self.kind = code_texture.load(self.codec, a.texture, a.code_model)
         self.upper = code_texture.Upper.load(self.codec, a.upper_model) if a.upper_model else None
         self.singer = SingerPrior.load(a.singer_prior)[0] if a.singer_prior else None
         self.rough = Texture.load(a.rough_model)[0].to(a.device).eval() if a.rough_model else None
         self.info = dict(device=a.device, threads=torch.get_num_threads(), anchor=base.anchor,
-                         texture=a.texture, grid=a.high_grid, codec=self.codec.checkpoint,
+                         texture=a.texture, grid=grid, codec=self.codec.checkpoint,
                          voice=base.models[0], field=base.models[1], timing=base.proof["timing"],
                          tuner=base.proof["tuner"], profiles=[sha256(p) for p in a.profile or []],
                          intonation=self.transitions.fingerprint if self.transitions else None,
+                         connection_style=self.transitions.amount if self.transitions else None,
+                         pitch_profiles=[dict(profile=p.fingerprint, detail=p.detail) for p in self.proposals],
                          upper=self.upper.fingerprint if self.upper else None,
                          code=getattr(self.kind, "fingerprint", None),
                          singer=sha256(a.singer_prior) if self.singer else None,
                          rough=sha256(a.rough_model) if self.rough else None)
         self.info["load_ms"] = 1000.*(perf_counter()-tic)
 
-    def plan(self, score):
-        engine = self.voices[0]
+    def plan(self, score, index=0):
+        engine = self.voices[index]
         if self.transitions:
-            return self.transitions.preview(score, engine.timing, engine.proof["timing"], engine.proof["tuner"])
-        return engine.preview(score)
+            state = self.transitions.preview(score, engine.timing, engine.proof["timing"], engine.proof["tuner"])
+        else:
+            state = engine.preview(score)
+        return self.proposals[index].preview(state, score) if self.proposals else state
 
     @torch.inference_mode()
     def dispatch(self, op, data, cancel=None):
         checkpoint(cancel)
         if op == "preview":
-            allowed(data, ["score"])
+            allowed(data, ["score"], ("voice",))
             score = bridge.parse(data["score"])
-            state = self.plan(score)
+            index = bridge.integer(data.get("voice", 0), 0, len(self.voices)-1)
+            state = self.plan(score, index)
             editable = bridge.editable(score, self.voices[0].timing, state["lead"])
-            return dict(plan=state, editable=editable), None
+            return dict(plan=state, editable=editable, voice=index), None
         if op != "render":
             raise ValueError("Unknown operation")
         allowed(data, ("score", "plan"), ("origin", "rate", "voice", "expressions", "techniques", "seed"))

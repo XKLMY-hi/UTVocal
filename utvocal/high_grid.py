@@ -104,6 +104,10 @@ class GridCarrier(Carrier):
 def configure(codec, mode):
     """Select before rendering. This does not require re-analysis of a bank."""
     from .runtime_v2 import V2Codec
+    if mode == "limit":
+        from .joint import energy
+        energy.configure(codec, mode)
+        return
     if mode == "point" and not isinstance(codec, V2Codec):
         return
     if (mode not in ("point", "project", "joint") or not isinstance(codec, V2Codec)
