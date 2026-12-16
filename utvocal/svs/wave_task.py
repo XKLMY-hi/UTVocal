@@ -6,7 +6,7 @@ import numpy as np
 import torch
 
 from .. import analysis_v2 as ac
-from . import adversarial as adv, wave
+from . import adversarial as adv, wave, precision
 
 
 PROB = dict(vocalset=.44,nit=.13,pjs=.13,reclist=.13,texture=.09,lux=.08,fixture=1.)
@@ -97,8 +97,9 @@ def parameters(network):
 
 
 class WaveTask:
-    def __init__(self,store,recipe,device,bf16,micro):
-        self.recipe,self.cfg,self.device,self.bf16,self.micro = recipe,recipe.wave,device,bf16,micro
+    def __init__(self,store,recipe,device,kind,micro):
+        self.recipe,self.cfg,self.device,self.kind,self.micro = recipe,recipe.wave,device,kind,micro
+        self.scaler = precision.scaler(kind,device)
         self.train = Crops(store,self.cfg.frames,recipe.seed,"train")
         self.valid = Crops(store,self.cfg.frames,recipe.seed,"valid")
         self.panel = list(self.valid.select(0,self.cfg.panel))
@@ -131,27 +132,26 @@ class WaveTask:
             g = generator(self.device,self.recipe.seed,i,start)
             control = augmentation(p,g)
             fake = self.net(control,p[...,ac.PITCH:ac.PITCH+1],*wave.random_sources(p,g,training=True),
-                            bf16=self.bf16)
+                            kind=self.kind)
             metrics = self.objective(fake,audio)
             loss = metrics["spectral"]
             if active:
                 # Both networks see the same generator snapshot throughout an
                 # effective batch. Critic gradients accumulate only on detached audio.
                 self.critics.requires_grad_(True)
-                d = self.critics.objective(audio,fake,bf16=self.bf16)
-                (d/n).backward()
+                d = self.critics.objective(audio,fake,kind=self.kind)
+                self.scaler.scale(d/n).backward()
                 self.critics.requires_grad_(False)
-                match = self.critics.match(audio,fake,bf16=self.bf16)
+                match = self.critics.match(audio,fake,kind=self.kind)
                 loss = loss+stage*(.08*match["adversarial"]+.25*match["features"])
                 metrics.update(match,critic=d.detach())
-            (loss/n).backward()
+            self.scaler.scale(loss/n).backward()
             for k,v in dict(metrics,loss=loss).items():
                 total[k] = total[k]+v.detach()/n
-        total["generator_grad"] = torch.nn.utils.clip_grad_norm_(self.net.parameters(),5.,error_if_nonfinite=True)
+        updates = [("generator_grad",self.net,opt,5.)]
         if active:
-            total["critic_grad"] = torch.nn.utils.clip_grad_norm_(self.critics.parameters(),5.,error_if_nonfinite=True)
-            crit.step()
-        opt.step()
+            updates.append(("critic_grad",self.critics,crit,5.))
+        total.update(precision.finish(self.scaler,updates))
         ema(self.average,self.net,i)
         return dict(total,lr=rate,adversarial_fraction=stage)
 

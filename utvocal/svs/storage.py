@@ -146,9 +146,9 @@ def write(folder,items,sources,*,fixture=False,progress=None):
 
 
 class Store:
-    def __init__(self,folder,*,lock=None,verify=True):
+    def __init__(self,folder,*,lock=None,verify=True,controls_only=False):
         self.path = Path(folder).resolve(strict=True)
-        for name in FILES:
+        for name in ((CONTROLS,INDEX) if controls_only else FILES):
             path = self.path/name
             if path.resolve(strict=True)!=path or not path.is_file():
                 raise ValueError("Use ordinary corpus files")
@@ -159,13 +159,15 @@ class Store:
         self.rows = self.meta["rows"]
         n = self.meta["frames"]
         for name,width in ((AUDIO,HOP),(CONTROLS,ac.CHANNELS)):
+            if controls_only and name==AUDIO:
+                continue
             f = self.path/name
             if f.stat().st_size!=n*width*4 or (verify and sha256(f)!=self.meta["sha256"][name]):
                 raise ValueError("Stale or damaged "+name)
         self.features = np.memmap(self.path/CONTROLS,mode="r",dtype="<f4",shape=(n,ac.CHANNELS))
-        self.wave = np.memmap(self.path/AUDIO,mode="r",dtype="<f4",shape=(n,HOP))
+        self.wave = None if controls_only else np.memmap(self.path/AUDIO,mode="r",dtype="<f4",shape=(n,HOP))
 
     def recording(self,i):
         r = self.rows[i]
         sl = slice(r["start"],r["start"]+r["frames"])
-        return self.wave[sl].reshape(-1),self.features[sl]
+        return (None if self.wave is None else self.wave[sl].reshape(-1)),self.features[sl]

@@ -13,7 +13,7 @@ from .. import analysis_v2 as ac, expression
 from ..dsp import SR,HOP
 from ..provenance import sha256
 from ..score import read_ust
-from . import artifact,config,fixture,storage,training
+from . import artifact,config,fixture,precision as amp,storage,training
 from .runtime import Engine
 
 
@@ -22,7 +22,7 @@ def cuda_probe(dev,precision):
     with torch.enable_grad():
         x = torch.linspace(-1.,1.,4096,device=dev).reshape(1,4,1024).requires_grad_()
         k = torch.ones((8,4,7),device=dev,requires_grad=True)
-        with torch.autocast(device_type="cuda",dtype=torch.bfloat16,enabled=precision=="bf16"):
+        with amp.context(dev,precision):
             h = torch.nn.functional.conv1d(x,k,padding=3)
         z = torch.fft.rfft(h.float(),norm="ortho")
         energy = z.abs().square().mean()
@@ -42,7 +42,7 @@ def system(device,precision,location):
         directory = directory.parent
     report.update(precision=selected,free_disk_gib=shutil.disk_usage(directory).free/2**30)
     if dev.type=="cuda":
-        free,_ = torch.cuda.mem_get_info(dev)
+        free,_ = torch.cuda.mem_get_info(torch.cuda.current_device())
         report.update(free_mib=free/2**20,native_bf16=training.native_bf16(dev),
                       wheel_architectures=torch.cuda.get_arch_list(),kernels=cuda_probe(dev,selected))
     return report

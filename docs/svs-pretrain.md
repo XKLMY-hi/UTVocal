@@ -77,9 +77,13 @@ python -m utvocal.svs rehearse --out runs/trial --device cuda --precision auto -
 
 已有 PyTorch 2.3.0+cu121 的 V100 镜像也可以先检测。该版本没有新版原生 BF16 查询开关，训练器先检查计算能力。更换软件版本应重新开始预演，已有断点需沿用原环境。
 
+V100 上预演时另测了 [PyTorch 的 cuDNN v7 兼容开关](https://docs.pytorch.org/docs/stable/cuda_environment_variables.html)。启动进程前设置 `TORCH_CUDNN_V8_API_DISABLED=1` 后，本机远程实例在微批量 16 下的波形训练峰值显存从约 12,282 MiB 降至 2,744 MiB，预热后均值从 0.457 降至 0.243 秒/步。以上是程序信号的四步热样本。不同机器要重新测量。断点会绑定该开关。
+
+显式选择 `--precision fp16` 可试用半精度的时序网络和判别器。损失缩放器先对生成器和判别器的全部梯度反缩放并检查，任何一方溢出都不更新，降低缩放率后用相同随机数重做该步。保存断点时保留缩放状态。只有自动模式会按是否支持原生 BF16 选择精度。
+
 ### 有上限的首轮训练
 
-下面是确认有算力预算后才单独运行的训练命令。先检查 3,000 步波形和 1,000 步乐谱。预设全程上限为 120,000 步波形与 18,000 步乐谱，不代表一次要跑完。短程试训也用正式学习率计划。
+先检查 3,000 步波形和 1,000 步乐谱。预设全程上限为 120,000 步波形与 18,000 步乐谱。短程试训也用正式学习率计划。两阶段可以任意顺序运行。`score` 单独训练只读取已核验的清单和控制帧，允许在 PCM 文件仍在传输时启动。`wave`、`preflight --data` 和完整预演始终核验全部文件。
 
 ~~~sh
 python -m utvocal.svs train wave --recipe recipes/svs_pretrain.json --data data/svs-A --out runs/first/wave --device cuda --precision auto --micro 4 --stop-after 3000

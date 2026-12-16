@@ -60,7 +60,7 @@ class Pipeline(unittest.TestCase):
                 training.train(stage=stage,store=store,recipe=recipe,out=dst,micro=1)
             fresh = training.read_state(dst/"resume.pt")
             replay = training.read_state(self.out/stage/"resume.pt")
-            for key in ("networks","optimizers","proof","best"):
+            for key in ("networks","optimizers","proof","best","scaler"):
                 compare(fresh[key],replay[key])
             self.assertEqual([h["valid"] for h in fresh["history"]],[h["valid"] for h in replay["history"]])
             broken = deepcopy(replay)

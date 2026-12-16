@@ -14,7 +14,7 @@ import torch
 
 from .. import analysis_v2, dsp, expression, v2
 from ..provenance import sha256
-from . import adversarial, config, storage, wave, wave_task
+from . import adversarial, config, precision as amp, storage, wave, wave_task
 
 FORMAT = "utvocal.svs.training.v1"
 EXPORT = "utvocal.svs.inference.v1"
@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def fingerprint(stage):
     from .. import periodicity
-    modules = [storage,config,analysis_v2,dsp,periodicity,expression,v2,wave,wave_task,adversarial]
+    modules = [storage,config,amp,analysis_v2,dsp,periodicity,expression,v2,wave,wave_task,adversarial]
     if stage=="score":
         from .. import articulation,acoustic,tuning,score,vowel_prior
         from ..joint import sequence,tract,acoustics
@@ -89,17 +89,24 @@ def precision(device,requested):
     available = native_bf16(device)
     if requested=="auto":
         return "bf16" if available else "fp32"
+    if requested=="fp16":
+        if device.type!="cuda" or torch.cuda.get_device_capability(device)[0]<7:
+            raise ValueError("Use CUDA FP16 only on Volta or newer")
+        return requested
     if requested not in ("fp32","bf16") or requested=="bf16" and not available:
-        raise ValueError("Use FP32 or a CUDA device with native BF16 support")
+        raise ValueError("Unsupported precision on this device")
     return requested
 
 
 def environment(device):
     report = dict(python=platform.python_version(),torch=str(torch.__version__),numpy=np.__version__,
-                  device=str(device),cuda=torch.version.cuda,system=platform.system())
+                  device=str(device),cuda=torch.version.cuda,system=platform.system(),
+                  blas_threads={k:os.environ.get(k) for k in ("OPENBLAS_NUM_THREADS","MKL_NUM_THREADS")})
     if device.type=="cuda":
         properties = torch.cuda.get_device_properties(device)
         report.update(hardware=properties.name,capacity_mib=properties.total_memory/2**20,
+                      cudnn=torch.backends.cudnn.version(),
+                      cudnn_v8_disabled=os.environ.get("TORCH_CUDNN_V8_API_DISABLED")=="1",
                       capability=list(torch.cuda.get_device_capability(device)))
     return report
 
@@ -135,6 +142,10 @@ def verify_checkpoint(state):
             or set(state["optimizers"])!=({"wave","critics"} if stage=="wave" else {"score"})):
         raise ValueError("Invalid training step, task or optimizer")
     schedule = proof["recipe"][stage]
+    scale = state.get("scaler")
+    if (not isinstance(scale,dict) or bool(scale)!=(proof["precision"]=="fp16")
+            or scale and (not math.isfinite(scale["scale"]) or scale["scale"]<=0.)):
+        raise ValueError("Missing or invalid gradient scaling state")
     expected = [i for i in range(step+1) if i%schedule["validate"]==0 or i==schedule["steps"]]
     if ([h["step"] for h in history]!=expected
             or [row["step"] for row in state["pending"]]!=list(range(expected[-1]+1,step+1))):
@@ -157,11 +168,11 @@ def verify_checkpoint(state):
         raise ValueError("Wrong validation selection")
 
 
-def load_corpus(folder,recipe,*,verify=True):
+def load_corpus(folder,recipe,*,verify=True,controls_only=False):
     lock = None
     if recipe.name!="fixture":
         lock = json.loads((ROOT/"recipes"/"svs_sources.json").read_text("utf8"))
-    store = storage.Store(folder,lock=lock,verify=verify)
+    store = storage.Store(folder,lock=lock,verify=verify,controls_only=controls_only)
     if (recipe.name=="fixture")!=store.meta["fixture"]:
         raise ValueError("Never mix synthetic checks with real training")
     return store
@@ -171,6 +182,8 @@ def train(*,stage,store,recipe,out,device="cpu",micro=None,precision_name="fp32"
           resume=False,threads=1,log_every=50):
     if stage not in ("wave","score") or threads<=0 or log_every<=0 or device not in ("cpu","cuda"):
         raise ValueError("Invalid execution configuration")
+    if stage=="wave" and store.wave is None:
+        raise ValueError("Waveform training requires a complete verified PCM store")
     cfg = getattr(recipe,stage)
     micro = cfg.batch if micro is None else micro
     stop = cfg.steps if stop_after is None else stop_after
@@ -208,12 +221,13 @@ def train(*,stage,store,recipe,out,device="cpu",micro=None,precision_name="fp32"
         cls = wave_task.WaveTask
     else:
         from .score_task import ScoreTask as cls
-    task = cls(store,recipe,device,kind=="bf16",micro)
+    task = cls(store,recipe,device,kind,micro)
     if resume:
         for name,model in task.models.items():
             model.load_state_dict(state["networks"][name],strict=True)
         for name,opt in task.optimizers.items():
             opt.load_state_dict(state["optimizers"][name])
+        task.scaler.load_state_dict(state["scaler"])
         del state
     else:
         out.mkdir(parents=True,exist_ok=False)
@@ -226,8 +240,17 @@ def train(*,stage,store,recipe,out,device="cpu",micro=None,precision_name="fp32"
         if i:
             sync(device)
             t = time.perf_counter()
-            seed(recipe.seed+i)
-            row = metrics(task.step(i))
+            for attempt in range(9):
+                seed(recipe.seed+i)
+                try:
+                    row = metrics(task.step(i))
+                    break
+                except amp.Retry:
+                    if attempt==8:
+                        raise
+                    print(stage,i,"retry scale",task.scaler.get_scale(),flush=True)
+            if kind=="fp16":
+                row.update(loss_scale=task.scaler.get_scale(),retries=attempt)
             sync(device)
             elapsed = time.perf_counter()-t
             pending.append(dict(step=i,seconds=elapsed,train=row))
@@ -249,7 +272,7 @@ def train(*,stage,store,recipe,out,device="cpu",micro=None,precision_name="fp32"
         if proof["code"]!=fingerprint(stage):
             raise ValueError("Training modules changed, keeping the previous checkpoint")
         state = dict(format=FORMAT,proof=proof,step=i,history=history,pending=pending,best=best,
-                     networks={k:v.state_dict() for k,v in task.models.items()},
+                     scaler=task.scaler.state_dict(),networks={k:v.state_dict() for k,v in task.models.items()},
                      optimizers={k:v.state_dict() for k,v in task.optimizers.items()})
         verify_checkpoint(state)
         atomic(path,state,binary=True)
@@ -268,7 +291,7 @@ def add_args(p):
     for name in ("data","recipe","out"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--device",choices=("cpu","cuda"),default="cpu")
-    p.add_argument("--precision",choices=("auto","fp32","bf16"),default="fp32")
+    p.add_argument("--precision",choices=amp.MODES,default="fp32")
     p.add_argument("--micro",type=int)
     p.add_argument("--threads",type=int,default=1)
     p.add_argument("--stop-after",type=int)
@@ -278,7 +301,8 @@ def add_args(p):
 
 def run(a):
     recipe = config.Recipe.load(a.recipe)
-    store = load_corpus(a.data,recipe)
+    # Score losses and support extraction only need the verified frame labels.
+    store = load_corpus(a.data,recipe,controls_only=a.stage=="score")
     return train(stage=a.stage,store=store,recipe=recipe,out=a.out,device=a.device,micro=a.micro,
                  precision_name=a.precision,stop_after=a.stop_after,resume=a.resume,
                  threads=a.threads,log_every=a.log_every)

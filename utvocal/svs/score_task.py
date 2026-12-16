@@ -8,7 +8,7 @@ from torch.nn import functional as F
 
 from .. import analysis_v2 as ac, tuning
 from ..joint import acoustics as ja, tract as tr
-from . import score_data as sd
+from . import score_data as sd, precision
 from .score_model import ScoreModel
 from .wave_task import ema,generator,parameters
 
@@ -34,12 +34,12 @@ def weights(mask):
     return w/w.sum((1,2),keepdim=True).clamp_min(1.e-6)
 
 
-def loss(net,batch,scale,rng,bf16):
+def loss(net,batch,scale,rng,kind):
     b = batch
     truth = ((b.target-b.base)/scale).clamp(-8.,8.)
     mask = weights(b.weights)
     device = truth.device
-    with torch.autocast(device_type=device.type,enabled=bf16,dtype=torch.bfloat16):
+    with precision.context(device,kind):
         delta,h = net(b.tokens,b.features,b.midi,b.code,b.color)
         pitch = net.pitch(b.pitch_features)
     center = (F.smooth_l1_loss(delta,truth,reduction="none",beta=.45)*mask).sum((1,2))
@@ -52,7 +52,7 @@ def loss(net,batch,scale,rng,bf16):
     residual = torch.where(b.weights>0,(truth-delta.detach()).clamp(-4.,4.),0.)
     noise = torch.randn(residual.shape,device=device,generator=rng)
     t = torch.rand((len(noise),1,1),device=device,generator=rng)
-    with torch.autocast(device_type=device.type,enabled=bf16,dtype=torch.bfloat16):
+    with precision.context(device,kind):
         velocity = net.flow(h.detach(),torch.lerp(noise,residual,t),t)
     flow = ((velocity-(residual-noise)).square()*mask).sum((1,2))
     total = center+.16*change+.5*f0+.15*motion+.15*flow
@@ -77,8 +77,9 @@ def evaluate(net,b,scale):
 
 
 class ScoreTask:
-    def __init__(self,store,recipe,device,bf16,micro):
-        self.recipe,self.cfg,self.device,self.bf16,self.micro = recipe,recipe.score,device,bf16,micro
+    def __init__(self,store,recipe,device,kind,micro):
+        self.recipe,self.cfg,self.device,self.kind,self.micro = recipe,recipe.score,device,kind,micro
+        self.scaler = precision.scaler(kind,device)
         self.study = sd.Study(store)
         self.train,self.valid = (sd.Windows(self.study,self.cfg.frames,recipe.seed,k) for k in ("train","valid"))
         self.panel = list(self.valid.choose(0,self.cfg.panel))
@@ -105,12 +106,11 @@ class ScoreTask:
         for start in range(0,self.cfg.batch,self.micro):
             b = self.train.batch(selected[start:start+self.micro],self.device)
             g = generator(self.device,self.recipe.seed,i,start)
-            metrics = loss(self.net,b,self.scale,g,self.bf16)
-            (metrics["loss"]/n).backward()
+            metrics = loss(self.net,b,self.scale,g,self.kind)
+            self.scaler.scale(metrics["loss"]/n).backward()
             for key,v in metrics.items():
                 total[key] = total[key]+v.detach()/n
-        total["grad"] = torch.nn.utils.clip_grad_norm_(self.net.parameters(),3.,error_if_nonfinite=True)
-        opt.step()
+        total.update(precision.finish(self.scaler,[("grad",self.net,opt,3.)]))
         ema(self.average,self.net,i)
         return dict(total,lr=rate)
 

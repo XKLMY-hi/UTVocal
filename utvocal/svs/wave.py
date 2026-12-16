@@ -14,6 +14,7 @@ from .. import analysis_v2 as ac
 from ..dsp import BINS,FFT,HOP,SR,SpectralTransform,expand
 from ..expression import TENSION,PRESSURE,GENDER,BREATH
 from ..v2 import interpolate
+from . import precision
 
 
 @dataclass(frozen=True)
@@ -106,14 +107,14 @@ class Generator(SpectralTransform):
         self.register_buffer("shelf",((self.hz-5200)/1400).clamp(0,1))
         self.register_buffer("rolloff",((23600-self.hz)/1800).clamp(.001,1.))
 
-    def predict(self,p,cents,*,bf16=False):
+    def predict(self,p,cents,*,kind="fp32"):
         # Neither measured pitch nor absolute singer labels enter these features.
         v = p[...,ac.STRENGTH:ac.STRENGTH+1]*p[...,ac.ACTIVE:ac.ACTIVE+1]
         level = p[...,:1]
         x = torch.cat(((level+.55).clamp(-2.,1.),v*2-1,p[...,2:3]*3,
                        (p[...,ac.ENV]+.55)*2.,(p[...,ac.BANDS]-level+.55)*2.,
                        p[...,ac.FLAT]*2.-1.,(cents/1800.).clamp(-2,2)*v,v.square()),-1)
-        with torch.autocast(device_type=p.device.type,enabled=bf16,dtype=torch.bfloat16):
+        with precision.context(p.device,kind):
             y = self.end(self.blocks(self.stem(x)))
         return y.float().chunk(4,-1)
 
@@ -147,7 +148,7 @@ class Generator(SpectralTransform):
             n = n*torch.exp(air*1.1)+.12*air.clamp_min(0)*h*band
         return h,n
 
-    def forward(self,p,cents,white,phase,*,gesture=None,bf16=False):
+    def forward(self,p,cents,white,phase,*,gesture=None,kind="fp32"):
         if (p.ndim!=3 or p.shape[-1]!=ac.CHANNELS or not p.shape[1]
                 or cents.shape!=p.shape[:2]+(1,) or white.shape!=(len(p),p.shape[1]*HOP)):
             raise ValueError("Expected 200 Hz aligned controls, pitch and 48 kHz noise")
@@ -157,7 +158,7 @@ class Generator(SpectralTransform):
         source = self.spectrum(pulse(f0,phase))
         noise = self.spectrum(white.float())
         h,n = self.priors(p)
-        high,air,ratio,angle = self.predict(p,cents,bf16=bf16)
+        high,air,ratio,angle = self.predict(p,cents,kind=kind)
         # A bounded log-gain correction and frequency-dependent periodic share.
         # The carrier goes exactly to zero in unvoiced frames.
         periodic = torch.sigmoid(4.8-4.5*self.shelf+ratio)

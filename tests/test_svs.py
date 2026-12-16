@@ -13,7 +13,7 @@ from experiments import prepare_svs as prep
 from utvocal import analysis_v2 as ac, articulation as art
 from utvocal.dsp import SR
 from utvocal.joint import acoustics as ja
-from utvocal.svs import checks,config,fixture,score_data as sd,storage,training,wave,wave_task
+from utvocal.svs import checks,config,fixture,precision,score_data as sd,storage,training,wave,wave_task
 from utvocal.svs.score_model import ScoreModel
 from utvocal.svs.score_task import loss,weights
 
@@ -63,11 +63,37 @@ class NetworkTests(unittest.TestCase):
             with patch.object(torch.cuda,"get_device_capability",return_value=(7,0)):
                 with patch.object(torch.cuda,"is_bf16_supported",side_effect=AssertionError("Volta")):
                     self.assertEqual(training.precision(dev,"auto"),"fp32")
+                    self.assertEqual(training.precision(dev,"fp16"),"fp16")
                     with self.assertRaises(ValueError):
                         training.precision(dev,"bf16")
             with patch.object(torch.cuda,"get_device_capability",return_value=(8,0)):
                 with patch.object(torch.cuda,"is_bf16_supported",lambda:True):
                     self.assertEqual(training.precision(dev,"auto"),"bf16")
+
+    def test_overflow_in_second_optimizer_prevents_both_updates(self):
+        scale = precision.scaler("fp16",torch.device("cpu"))
+        before = scale.get_scale()
+        a,b = torch.nn.Linear(3,4),torch.nn.Linear(4,1)
+        updates = [(k,v,torch.optim.AdamW(v.parameters()),1.) for k,v in (("a",a),("b",b))]
+        initial = [p.detach().clone() for v in (a,b) for p in v.parameters()]
+        def step(corrupt):
+            for _,_,opt,_ in updates:
+                opt.zero_grad(set_to_none=True)
+            y = b(a(torch.ones(2,3)))
+            scale.scale(y.sum()).backward()
+            if corrupt:
+                b.bias.grad.fill_(float("inf"))
+            return precision.finish(scale,updates)
+        with self.assertRaises(precision.Retry):
+            step(True)
+        self.assertLess(scale.get_scale(),before)
+        self.assertTrue(all(torch.equal(i,p) for i,p in zip(initial,(*a.parameters(),*b.parameters()))))
+        self.assertFalse(any(opt.state for _,_,opt,_ in updates))
+        step(False)
+        self.assertTrue(all(list(opt.state.values())[0]["step"]==1 for _,_,opt,_ in updates))
+        new = precision.scaler("fp16",torch.device("cpu"))
+        new.load_state_dict(scale.state_dict())
+        self.assertEqual(scale.state_dict(),new.state_dict())
 
     def test_measured_pitch_never_used_as_carrier(self):
         _,_,data = fixture.utterance(0,0)
@@ -165,6 +191,27 @@ class CorpusTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sd.timing([self.store.rows[6]])
 
+    def test_score_stage_does_not_open_or_require_waveforms(self):
+        import shutil
+        isolated = self.path.parent/"controls_only"
+        isolated.mkdir()
+        for k in (storage.CONTROLS,storage.INDEX):
+            shutil.copyfile(self.path/k,isolated/k)
+        recipe = checks.recipe("fixture")
+        other = training.load_corpus(isolated,recipe,controls_only=True)
+        self.assertEqual(other.sha,self.store.sha)
+        self.assertIsNone(other.recording(0)[0])
+        np.testing.assert_array_equal(sd.Study(other).field.curve,self.study.field.curve)
+        with self.assertRaisesRegex(ValueError,"PCM"):
+            training.train(stage="wave",store=other,recipe=recipe,out=self.path.parent/"no")
+        del other
+        with self.assertRaises(FileNotFoundError):
+            training.load_corpus(isolated,recipe)
+        with (isolated/storage.CONTROLS).open("r+b") as f:
+            f.write(b"abcd")
+        with self.assertRaisesRegex(ValueError,"damaged"):
+            training.load_corpus(isolated,recipe,controls_only=True)
+
     def test_validation_labels_cannot_modify_training_statistics(self):
         # Change every held-out vowel. No query signal can enter a feature or template.
         class Altered:
@@ -206,7 +253,7 @@ class CorpusTests(unittest.TestCase):
         b = train.batch([sd.Choice("aligned",0,20,3)],"cpu")
         self.assertEqual(b.pitch_valid.sum(),0)
         result = loss(net,b,torch.tensor(ja.SCALE,dtype=torch.float32),
-                      wave_task.generator("cpu",13,1,2),False)
+                      wave_task.generator("cpu",13,1,2),"fp32")
         result["loss"].backward()
         self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in net.parameters()))
         self.assertTrue(all(torch.count_nonzero(p.grad)==0 for p in net.pitch.parameters()))

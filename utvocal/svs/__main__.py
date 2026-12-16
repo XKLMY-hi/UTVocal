@@ -9,14 +9,14 @@ from .. import expression, score_commands
 from ..__main__ import export_wave,peak_dbfs
 from ..joint import options,onset_import,render
 from ..score import read_ust
-from . import artifact,checks,fixture,training
+from . import artifact,checks,fixture,precision,training
 from .runtime import Engine
 
 
 def device(p,*,training=False):
     p.add_argument("--device",choices=("cpu","cuda"),default="cpu")
     if training:
-        p.add_argument("--precision",choices=("auto","fp32","bf16"),default="fp32")
+        p.add_argument("--precision",choices=precision.MODES,default="fp32")
     else:
         p.add_argument("--threads",type=int,default=1)
 

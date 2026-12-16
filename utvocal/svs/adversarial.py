@@ -6,6 +6,8 @@ from torch import nn
 from torch.nn import functional as F
 from torch.nn.utils.parametrizations import weight_norm
 
+from . import precision
+
 
 @dataclass(frozen=True)
 class CriticConfig:
@@ -77,7 +79,7 @@ class Discriminator(nn.Module):
         self.blocks = nn.ModuleList(blocks)
         self.head = final
 
-    def forward(self,audio,bf16):
+    def forward(self,audio,kind):
         if self.period:
             x = F.pad(audio,(0,-audio.shape[-1]%self.period)).reshape(len(audio),1,-1,self.period)
         else:
@@ -85,7 +87,7 @@ class Discriminator(nn.Module):
                            normalized=True,pad_mode="constant",return_complex=True)
             x = (1000.*z.abs()).log1p()[:,None]
         outputs = []
-        with torch.autocast(device_type=audio.device.type,dtype=torch.bfloat16,enabled=bf16):
+        with precision.context(audio.device,kind):
             for block in self.blocks:
                 x = F.leaky_relu(block(x),.1)
                 outputs.append(x)
@@ -100,22 +102,22 @@ class Critics(nn.Module):
         layers += [Discriminator(config.width,size=k) for k in config.transforms]
         self.layers = nn.ModuleList(layers)
 
-    def objective(self,real,fake,*,bf16=False):
+    def objective(self,real,fake,*,kind="fp32"):
         x = torch.cat((real.detach(),fake.detach()))
         losses = []
         for disc in self.layers:
-            pos,neg = disc(x,bf16)[0].chunk(2)
+            pos,neg = disc(x,kind)[0].chunk(2)
             losses.append((1.-pos).relu().mean()+(1.+neg).relu().mean())
         return torch.stack(losses).mean()
 
-    def match(self,real,fake,*,bf16=False):
+    def match(self,real,fake,*,kind="fp32"):
         if any(p.requires_grad for p in self.parameters()):
             raise ValueError("Freeze discriminator parameters before generator matching")
         similarity,judgement = [],[]
         for disc in self.layers:
             with torch.no_grad():
-                _,ref = disc(real,bf16)
-            score,gen = disc(fake,bf16)
+                _,ref = disc(real,kind)
+            score,gen = disc(fake,kind)
             judgement.append(-score.mean())
             diffs = []
             for a,b in zip(ref,gen,strict=True):
