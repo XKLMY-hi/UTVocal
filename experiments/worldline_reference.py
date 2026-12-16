@@ -91,7 +91,7 @@ def bridge(probe,folder):
             raise RuntimeError(f"Host reference returned {status}")
 
 
-def measure(host,bank,doc):
+def measure(host,bank,doc,*,render_note=render,engine="worldline"):
     report = scan(bank)
     panel = list(verify_panel(doc))
     rows = []
@@ -112,9 +112,9 @@ def measure(host,bank,doc):
             scores = {}
             for shift in SHIFTS:
                 midi = row["midi"]+shift//100
-                y = render(host,path,entry,rate,midi,len(raw))
+                y = render_note(host,path,entry,rate,midi,len(raw))
                 note = y[row["pre"]:]
-                key = f"worldline/{shift}"
+                key = f"{engine}/{shift}"
                 vectors[key][ctx].append(descriptor(note))
                 scores[key] = dict(**pitch_stats(track(note,max_hz=1200),440*2**((midi-69)/12)),
                                    peak=float(np.max(np.abs(y))))
@@ -132,7 +132,7 @@ def measure(host,bank,doc):
     return rows
 
 
-def pair(before,after):
+def pair(before,after,*,engine="worldline",label="utvtu"):
     if before["panel"]!=after["panel"] or before["templates"]!=after["templates"]:
         raise ValueError("Different voicebank panels")
     result = {}
@@ -143,7 +143,7 @@ def pair(before,after):
                 or not all(math.isclose(x0[k],y0[k],abs_tol=1e-6) for k in ("own_db","margin_db"))):
             raise ValueError("Recording, timing or raw reference changed")
     for shift in SHIFTS:
-        a,b = f"worldline/{shift}",f"v2/{shift}"
+        a,b = f"{engine}/{shift}",f"v2/{shift}"
         old = [r["pitch"][a] for r in before["cases"]]
         new = [r["pitch"][b] for r in after["cases"]]
         if [r["frames"] for r in old]!=[r["frames"] for r in new]:
@@ -152,10 +152,10 @@ def pair(before,after):
         for ref in ("own","raw"):
             x = np.array([r["prediction"][a+"/"+ref]["hit"] for r in before["cases"]])
             y = np.array([r["prediction"][b+"/"+ref]["hit"] for r in after["cases"]])
-            by_reference[ref] = dict(utvtu=int(x.sum()),candidate=int(y.sum()),units=len(x),
-                                     improved=int((~x&y).sum()),regressed=int((x&~y).sum()))
-        result[str(shift)] = dict(pitch_utvtu=before["summary"]["pitch"][a],
-                                  pitch_candidate=after["summary"]["pitch"][b],vowels=by_reference)
+            by_reference[ref] = {label:int(x.sum()), "candidate":int(y.sum()), "units":len(x),
+                                 "improved":int((~x&y).sum()), "regressed":int((x&~y).sum())}
+        result[str(shift)] = {f"pitch_{label}":before["summary"]["pitch"][a],
+                              "pitch_candidate":after["summary"]["pitch"][b], "vowels":by_reference}
     return result
 
 
