@@ -1,28 +1,45 @@
 # UTVocal
 
-**把日语 UTAU 声库导入一次，从 UST 预测可编辑的演唱曲线，再合成 48 kHz 歌声。**
+**日语 UTAU 声库的神经歌声合成引擎** · Neural singing synthesis for Japanese UTAU voicebanks
 
-UTVocal 是一个神经歌声合成研究原型。它把自动调教与声音生成分开，方便在听到整句之前先看音高，也方便固定同一条调教比较不同声库。目前可用 Python 命令行或本地常驻进程运行。
+[快速开始](#快速开始) · [技术路线](#技术路线) · [首轮结果](#首轮结果) · [本机使用](docs/svs-local.md) · [训练与导出](docs/svs-pretrain.md) · [研发计划](docs/svs-roadmap.md) · [文档索引](docs/README.md)
 
-[首轮评测](docs/svs-results.md) · [导入声库与调教](docs/svs-local.md) · [训练与导出](docs/svs-pretrain.md) · [模型选型](docs/svs-selection.md) · [全部研究文档](docs/README.md)
+UTVocal 的目标是保留声库的音色、咬字和质感，让模型从真人演唱中学习怎样起音、连唱、换气和收尾。导入声库后，用户可以先预览 UST 乐谱的自动音高，手动改几个音，再生成 48 kHz 歌声。固定同一份调教还可以直接换声库比较。
 
-> **仓库不含训练集、个人声库、模型权重或试听录音。** 下面的 CPU 自检用程序生成的信号跑通全流程。要听到训练后的歌声，需要另行训练并导出模型。
+**当前为研究原型。** 首轮预训练和独立乐谱评测已完成，可通过 Python 命令行或本地常驻进程运行。[UTvTU](https://github.com/XKLMY-hi/UTvTU) 已完成[无界面联调](docs/local-worker.md)，图形界面和播放尚未接入。
 
-## 一句歌是怎样生成的
+> 仓库提供源码、配方、测试和示例乐谱，不含训练集、声库、预训练权重或试听录音。刚克隆时可以用 CPU 跑通全流程。合成训练后的歌声需要自行[训练并导出模型](docs/svs-pretrain.md)。
 
-1. **导入音色。** 从日语单音（CV）或连续音（VCV）声库中找出稳定元音，按音区汇总成一组 5 × 32 的音色参数。可另行提取个人起音和音高习惯。
-2. **预览调教。** 从歌词、音符和上下文预测起音、连音、跳进、强弱和持续音。音高每 5 ms 一个点。用户可以修改曲线并将其交回引擎。
-3. **生成波形。** [乐谱网络](utvocal/svs/score_model.py)预测声学控制，[波形网络](utvocal/svs/wave.py)用周期激励和噪声生成 48 kHz 单声道音频。提供完整音高曲线后，渲染会直接使用这条曲线。此时无需打开声库录音，也无需安装 UTAU 或调用它的重采样器。
+## 技术路线
 
-可编辑的五条表情曲线为张力、力度、声带紧张度、性别和气声。张力调节明亮度与冲劲，声带紧张度调节从松弛到挤压的质感。各项控制的声学响应见[实测记录](docs/svs-results.md)，听感上的独立性仍需验证。
+音色和演唱曲线分开保存。`voice.json` 描述声库的音色，可在多首歌中复用。`plan.json` 记录一条乐句的演唱曲线，可交给不同声库演唱。
+
+~~~mermaid
+flowchart LR
+    B["日语 CV / VCV 声库"] --> V["五元音音色参数"]
+    V --> A["乐谱声学网络"]
+    S["UST 音符与歌词"] --> T["发音与时序"]
+    T --> A
+    T --> P["可编辑的演唱曲线"]
+    A --> W["神经源滤波合成"]
+    P --> W
+    E["五条表情曲线"] --> W
+    W --> Y["48 kHz 歌声"]
+~~~
+
+- **一次导入，多次使用。** 读取声库别名与原音设定，选取稳定元音，按音区汇总为 [5 × 32 个音色参数](utvocal/joint/profile.py)。后续渲染无需打开原录音，也无需调用 UTAU 重采样器。
+- **先调教，再合成。** 首轮选用的[演唱模型](utvocal/svs/musicianship.py)根据上下文预测音高和强弱。基频（F0）曲线每 5 ms 一个点。交回完整曲线后，渲染直接采用用户的修改，跳过音高预测。
+- **把音高和音色分开控制。** [乐谱网络](utvocal/svs/score_model.py)读取谱面音区、发音上下文和静态音色，预测 50 维声学修正量。手画的音高绕过这个网络，直接控制[波形生成器](utvocal/svs/wave.py)的周期激励。神经网络分别对周期声和噪声滤波，生成单声道波形。
+
+[从八个音符到 240,000 个采样点](docs/svs-architecture.md)以示例乐句为线索，解释音色提取、时序、53 维声学控制、表情和训练方法。
 
 ## 快速开始
 
-以下命令在 Windows x64、Python 3.12 和 PowerShell 下验证。安装依赖后，示例无需联网。使用 GPU 时，先安装与显卡环境匹配的 PyTorch 2.7.1，再安装其余依赖。
+以下命令在 Windows x64、Python 3.12 和 PowerShell 下验证。使用 GPU 时先安装适合本机的 PyTorch 2.7.1，再安装其余依赖。
 
 ~~~powershell
 git clone https://github.com/XKLMY-hi/UTVocal.git
-cd UTVocal
+Set-Location UTVocal
 py -3.12 -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r requirements.txt
@@ -36,13 +53,17 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m utvocal.svs render examples/sora.ust outputs/quick/demo.wav --model runs/quickstart/inference --pitch outputs/quick/plan.json --threads 2
 ~~~
 
-`rehearse` 用[微型配方](recipes/svs_fixture.json)让两个网络各训练 4 步，中途保存并恢复断点，最后导出自检模型。检查报告在 `runs/quickstart/check.json`。后两条命令把示例曲 [そらにひびくうた](examples/sora.ust) 转成 1,000 个音高点和 5 秒 WAV。**这段音频仅用来检查程序能否正常运行。**
+| 命令 | 成功后可以检查什么 |
+| --- | --- |
+| `rehearse` | `runs/quickstart/check.json`。用[程序生成的信号](recipes/svs_fixture.json)将两个网络各训练 4 步，检查断点续训和独立导出。 |
+| `plan` | `outputs/quick/plan.json`。示例曲 [そらにひびくうた](examples/sora.ust) 应有 1,000 个音高点。 |
+| `render` | `outputs/quick/demo.wav`。应得到 5 秒、48 kHz 单声道音频。**自检模型只用于验证流程，音质不代表首轮训练结果。** |
 
-命令会拒绝覆盖已有输出。再次运行时请更换输出目录或文件名。完整回归测试可用 `& $py -m unittest discover -s tests -v` 运行。
+安装依赖后，自检可离线运行。命令会拒绝覆盖已有输出，重跑时请更换目录或文件名。完整回归测试使用 `& $py -m unittest discover -s tests -v`。
 
 ### 使用自己的声库和已训练模型
 
-把有权使用的日语声库放在 `voicebanks/MyBank/`。仅扫描声库可以直接运行第一条命令。其余命令假设已按[训练说明](docs/svs-pretrain.md)导出模型，将配套的 `model.json`、`field.json`、`networks.pt` 放在 `models/first/`。
+将有权使用的日语声库放入 `voicebanks/MyBank/`。第一条命令可单独检查声库。后三条需要在 `models/first/` 放置同一次导出的 `model.json`、`field.json` 和 `networks.pt`。
 
 ~~~powershell
 & $py -m utvocal scan "voicebanks/MyBank" local/bank.json
@@ -51,35 +72,39 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m utvocal.svs render examples/sora.ust local/song.wav --model models/first --profile local/voice.json --pitch local/plan.json --threads 2
 ~~~
 
-- **换音色**时重新导入声库，保留同一份 `plan.json` 即可比较。若别名带有音阶后缀，导入时指定 `--suffix _G4`，或参照[多音阶导入说明](docs/svs-local.md)。缺少独立元音的连续音声库可试用[换库试听脚本](docs/svs-results.md#同谱换声库与末步试听)。
-- **改音高**时编辑 `plan.json` 中的 `cents_from_A4`，增加 100 表示升一个半音。保留数组长度。修改歌词或音符后需重新生成预览。
-- **调表情**时可在示例的 `render` 命令末尾加 `--expressions examples/sora.expression.json`。若已按[首轮方案](docs/svs-selection.md)导出演唱模块，可在 `plan` 阶段试用 `--vibrato-scale 0.25` 减弱长音颤动。
+- **换声库**时只换 `--profile`，保留同一模型和 `plan.json`。有音阶后缀时参照[多音阶导入](docs/svs-local.md#导入个人声库)，缺少独立元音的 VCV 声库可尝试[换库试听脚本](docs/svs-results.md#同谱换声库与末步试听)。
+- **改音高**时编辑 `plan.json` 的 `cents_from_A4`，给一段曲线加 100 即升一个半音。保持数组长度，修改歌词或音符后重新运行 `plan`。有[演唱模块](docs/svs-selection.md)时可在预览阶段加 `--vibrato-scale 0.25` 减弱颤音。
+- **调表情**时在示例的 `render` 命令末尾加 `--expressions examples/sora.expression.json`。[示例曲线](examples/sora.expression.json)包括张力、力度、声带紧张度、性别和气声。张力调节明亮度与冲劲，声带紧张度调节从松弛到挤压的质感。
 
-## 首轮训练学到了什么
+## 首轮结果
 
-单张 V100 完成了乐谱网络 18,000 步和波形网络 120,000 步的训练。训练录音共 15.16 小时，其中有独立日语乐谱监督的歌声只有两位歌手、87 首、36.78 分钟。
+单张 V100 完成乐谱网络 **18,000 步**与波形网络 **120,000 步**训练。15.16 小时训练录音中，能用独立日语乐谱直接监督演唱的只有两位歌手、87 首、36.78 分钟。
 
-| 问题 | 实验结果 |
-| --- | --- |
-| 自动调教能改善连音吗？ | 固定合成器和音色，只替换规则音高。21 首留出曲的连音误差都下降了。在共同可测的 11,910 个连音窗上，平均改善 8.59 音分，95% 区间为 6.52–10.57。 |
-| 哪些地方唱得还不够好？ | 同一对照中，音符内部误差增加 3.05 音分。在另 22 位歌手的资料上，模型给过多长音加了颤音。收尾也偏晚、偏亮。 |
-| 为什么默认评测用较早的权重？ | 波形频谱损失在第 83,000 步最低，但直接换用这组权重后，低音区更容易混淆 /i/ 与 /e/。首轮评测沿用预先锁定的[波形 10,000 步与乐谱 2,000 步](recipes/svs_first_lock.json)。 |
+[首轮评测](docs/svs-results.md)使用预先[锁定的组合](recipes/svs_first_lock.json)，乐谱 2,000 步、波形 10,000 步。波形验证损失在 83,000 步最低，但换入读谱流程后低音区更容易混淆 /i/ 和 /e/。训练末步、验证最优和主评测是三个不同的版本。
 
-音高误差按窗截断到 200 音分，先按曲计算，再对两位歌手等权平均。以上连音结果衡量自动调教本身。与原版 UTAU 比较时，双方的音高检出率也会影响分数。现阶段尚无盲听证据证明整体听感优于原版。详见[共同可测窗、同调教对照与跨歌手测试](docs/svs-results.md)。
+| 验证问题 | 观察到的结果 | 对照范围 |
+| --- | --- | --- |
+| [能保留个人音色吗](docs/svs-results.md#个人音色能否与指令音高分开) | 使用五元音参考后，平均谱差从 6.811 降至 4.405 dB | 20 位外部歌手，跨曲取参考，测孤立元音。谱差不能换算为听感还原率。 |
+| [自动调教改善了什么](docs/svs-results.md#只比较两个版本都测到的音高) | 21 首留出曲的连音误差均下降，平均改善 8.59 音分，95% 区间为 6.52–10.57。音符内部误差增加 3.05 音分 | 使用同一合成器，只替换规则音高。连音统计取 11,910 个共同可测窗，误差截断到 200 音分，先按曲再按歌手平均。 |
+| [长音颤动是否过多](docs/svs-results.md#音高与持续音) | 1,871 个可测长音中，真人有 315 个符合周期判据，模型预测 1,863 个 | 另一批 22 位歌手。周期检测只反映特定的音高变化，仍需人工核对唱法。 |
+
+[给原版 UTAU 相同调教](docs/svs-results.md#给原版同一套自动调教)后，音高检出率会明显影响两边的总分。目前还没有盲听证据证明整体听感优于原版。
 
 ### 五秒乐句的本地速度
 
-常驻进程预热后，每项测量 30 次。合成计时从已有音高曲线开始，包含完整 48 kHz 音频回传。首次导入声库、宿主混音和写盘另计。
+[常驻进程预热后](docs/svs-results.md#本地速度与-utvtu-时间轴)各测量 30 次。合成从已有音高曲线开始，包含完整 48 kHz 音频回传，不含声库导入、宿主混音和写盘。单次命令行还要重新加载模型。
 
 | 设备 | 启动与预热 | 音高预览 P95 | 合成中位数 | 合成 P95 |
 | --- | ---: | ---: | ---: | ---: |
 | GTX 1050 Ti 4 GB | 8.20 秒 | 26 ms | 126 ms | 133 ms |
 | Core i5-6400 | 6.69 秒 | 46 ms | 635 ms | 813 ms |
 
-[UTvTU](https://github.com/XKLMY-hi/UTvTU) 的 C# 程序集已完成[时间轴、音高编辑和音频回传验证](docs/local-worker.md)。图形界面和播放尚未接入。单独执行命令行会重新加载模型。
+## 下一步
 
-## 研究方向与许可
+下一轮优先从更多带谱真人演唱中学习连音、颤音取舍和句尾处理，同时从声库中提取更完整的咬字与质感。怒音、假声、同角色声线融合与音符级切换列入[研发计划](docs/svs-roadmap.md)。无固定音高的音源可在独立的 [V2 材质模式](docs/unit-modes.md)中测试。
 
-下一步优先解决低音元音混淆、颤音的起止与深度，以及缺失参考时的发音稳定性。怒音和假声的少样本生成仍需验证。无固定音高的音源可在早期 [V2 材质模式](docs/unit-modes.md)单独测试。
+## 仓库导航与许可
 
-本仓库公开源代码、测试、示例乐谱、训练配方和实验记录。代码许可证待定。训练材料、模型权重、声库和角色分别管理授权。[来源清单](recipes/svs_sources.json)记录资料出处、处理方式与校验信息。请将本地素材、个人参数和训练产物保存在 [.gitignore](.gitignore) 列出的目录中。
+[当前模型](utvocal/svs/) · [示例乐谱与曲线](examples/) · [训练配方](experiments/README.md#从哪份配方开始) · [实验与评测](experiments/README.md#按问题选脚本) · [回归测试](tests/) · [全部研究文档](docs/README.md)
+
+代码许可证待定。训练材料、权重、声库和角色的授权分别管理。[来源清单](recipes/svs_sources.json)记录资料出处、处理方式与校验信息。请将本地素材和训练产物保存在 [.gitignore](.gitignore) 列出的目录中，个人音色参数也应保留在本机。

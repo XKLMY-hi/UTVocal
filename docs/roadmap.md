@@ -1,5 +1,7 @@
 # UTVocal 技术决策与首版验证路线
 
+> 本文保留原型阶段的设计和取舍。当前实现请看 [SVS 架构](svs-architecture.md)，首轮评测后的方向请看[下一轮研发计划](svs-roadmap.md)。
+
 2026-12-15 · 讨论稿。本文汇总[已确认需求](requirements.md)与工程建议。网络规格、性能分配和盲听阈值均为实验起点。详见[UTvTU 接口核对、开源策略和首批素材](utvtu-integration.md)。
 
 ## 1. 近期结论

@@ -1,28 +1,33 @@
 # UTVocal 研究文档
 
-[返回项目首页](../README.md) · [快速开始](../README.md#快速开始) · [示例乐谱](../examples/sora.ust) · [实验程序](../experiments)
-
-第一次接触项目，可以先读[首轮评测](svs-results.md)了解自动调教在哪些地方有效，再按[预训练说明](svs-pretrain.md)检查本地环境。已有独立导出模型时，从[本机使用](svs-local.md)开始。
-
-当前合成路径在 [`utvocal/svs/`](../utvocal/svs)。早期的 V1、V2 与联合声学实验保留各自的模型、素材要求和计时口径。V2 的 96,000 步与首轮歌声模型的 120,000 步属于两次独立训练。各文档中的数据目录、训练断点和试听路径均指本地文件。
+[返回项目首页](../README.md) · [快速开始](../README.md#快速开始) · [示例乐谱](../examples/sora.ust) · [实验程序索引](../experiments/README.md)
 
 ## 当前歌声模型
 
-- [首轮模型的本机使用](svs-local.md)
-- [首轮预训练与独立乐谱评测](svs-results.md)
-- [首轮预训练的选型依据](svs-selection.md)
-- [首次歌声联合预训练](svs-pretrain.md)
+| 想了解什么 | 建议从这里开始 |
+| --- | --- |
+| 模型怎样从乐谱唱出声音 | [从八个音符到 240,000 个采样点](svs-architecture.md) · [推理入口](../utvocal/svs/runtime.py) |
+| 怎样在本机运行 | [无权重自检](../README.md#快速开始) · [导入声库、预览和改调教](svs-local.md) |
+| 如何训练和导出模型 | [数据分区与单卡训练](svs-pretrain.md) · [训练配方](../recipes/svs_pretrain.json) · [选型与消融](svs-selection.md) |
+| 首轮模型能唱到什么程度 | [实测与局限](svs-results.md) · [和原版 UTAU 使用相同调教](svs-results.md#给原版同一套自动调教) |
+| 怎样接入编辑器 | [常驻进程与 UTvTU 时间轴](local-worker.md) · [宿主接口实现](../utvocal/worker.py) |
+| 接下来会验证什么 | [真人演唱专训、声库参考和声线控制](svs-roadmap.md) |
+
+## 按主题查阅实验记录
+
+[声库导入](#声库导入与音色补全) · [读谱演唱](#从谱面到演唱) · [表情与唱法](#表情唱法与持续音) · [真人与原版对照](#真人歌声与-utau-对照) · [音高与元音](#音高与元音可分性) · [V2 编解码器](#v2-编解码器与本地预训练) · [早期原型](#早期原型与验证方法)
+
+当前合成路径在 [`utvocal/svs/`](../utvocal/svs)。早期 V1、V2 和联合声学实验保留各自的模型、素材要求和计时口径。V2 的 96,000 步与首轮歌声模型的 120,000 步属于两次独立训练。文中的数据目录、训练断点和试听路径均指本地文件。
 
 ## 需求、架构与编辑器
 
 - [歌声合成引擎需求与原型验收](requirements.md)
-- [技术决策与首版验证路线](roadmap.md)
+- [技术决策与首版验证路线（历史方案）](roadmap.md)
 - [音色表示架构提案](timbre-architecture.md)
 - [音色编码器训练与解耦实验](timbre-training.md)
 - [混合声学表示](acoustic-representation.md)
 - [条件神经音频编解码器](neural-codec.md)
 - [本地验证与 UTvTU 接入](utvtu-integration.md)
-- [编辑器常驻渲染与真实 UTvTU 时间轴](local-worker.md)
 
 ## 声库导入与音色补全
 
