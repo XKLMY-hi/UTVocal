@@ -21,6 +21,8 @@ UTVocal 面向能逐音符编辑的歌声合成。第二代把“这句怎么唱
 
 **独立演唱专家**读取日语音节、相对音程、时长、连断和乐句位置。它规划辅音起点、元音落点、前后音的衔接、音内走向、相对强度和颤音。输出采用 48 kHz 的采样时钟，每 5 毫秒记录一次相对 A4 的绝对音分值。用户可以另外指定演唱示范来影响自动颤音的使用倾向。证据不足时不会给出风格建议。
 
+给定一段带谱示范，`Expert.observe` 用示范自己的乐谱和有声音高，分别统计长音颤音与短时音高变化。后者包括起音偏移、收音偏移、连音速度和提前量。调用 `Expert.propose` 时可以只传 `example=holds`，也可以同时传 `shape=statistics.suggest()`。形状建议只保留相对变化，证据少时向零收缩，不能把另一首歌的旋律写入当前乐谱。用户也能直接传入 `inflection.Shape`。手绘锁定在生成建议后执行。示范有时会改善大跳起音，也可能加重收尾偏差。
+
 自动颤音可以按乐句或整段乐谱分配。若许多短句分别只有一个长音，逐句把半个名额四舍五入，可能导致句句都颤。给 `propose` 传入 `scope="score", density=0.5`，整段只取一次整。手动指定的直音和颤音不占自动名额。分块渲染时可先用 `select_holds` 汇总决策，再按原顺序分发给各段。
 
 若用户另选了带谱演唱，`style.demonstration` 可以从其有声区的音高观测估计长音中颤音的出现比例、深度和速度。汇总结果仅包含计数和总量，可以传给 `propose` 的 `example`。专家在新乐谱上重新安排动作，用户的手动选择优先。没有示范时，仅凭乐谱运行。
@@ -48,6 +50,10 @@ flags = [*by_key(keys, 67, 69, choice=0, amount=0.8), Gesture(3, choice=1, start
 
 `gestures.apply` 只改变指定窗口内的元音频谱。连续音高、增益和呼吸事件保持独立。指定原音的录制音高和手绘滑音都不会改变命中的音符。重叠标记需要宿主先消解。频谱变化能说明标记生效，特定唱法能否被人听出来需要另外检验。
 
+### 可选声源调整
+
+`Excitation` 根据当前帧的频谱和连续音高，分别给出周期声源和噪声源的频率增益。它在初始化时输出零增益变化。宿主用 `color` 在相位计算前调整两组滤波器，再处理用户表情。宿主应在休止、清辅音和呼吸事件关闭调整。`color` 保持两组滤波器的合计平方和，最终响度仍受声源和相位影响。增加谐波间能量可能损害部分高音的频谱还原，这一模块可以独立旁路。
+
 ## 运行示例
 
 在仓库根目录、已安装 NumPy 和 PyTorch 的 Python 3.10 或更高版本环境中运行以下命令。
@@ -71,6 +77,8 @@ python -m unittest discover -s tests -p "test_gen2*.py" -v
 | [performer.py](utvocal/gen2/performer.py) · [diction.py](utvocal/gen2/diction.py) | 演唱曲线与音节时序 |
 | [style.py](utvocal/gen2/style.py) · [events.py](utvocal/gen2/events.py) | 可选的风格建议和显式呼吸事件 |
 | [gestures.py](utvocal/gen2/gestures.py) | 逐音符、音高范围和音内时间窗的唱法标记 |
+| [inflection.py](utvocal/gen2/inflection.py) | 从示范归纳相对音高变化，调整起收与连音 |
+| [excitation.py](utvocal/gen2/excitation.py) | 可独立开关的周期与噪声源增益 |
 
 ## 阶段观察
 

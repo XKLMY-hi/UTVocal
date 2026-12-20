@@ -6,7 +6,16 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import calibration, completion, diction, effort, performer, style, timbre
+from . import (
+    calibration,
+    completion,
+    diction,
+    effort,
+    inflection,
+    performer,
+    style,
+    timbre,
+)
 from .bank import MissingVowel, mix
 
 
@@ -31,7 +40,7 @@ class Expert:
         self.timing = timing
         self.sustain = sustain
 
-    def propose(self, notes, samples, *, example=None, **controls):
+    def propose(self, notes, samples, *, example=None, shape=None, **controls):
         seq = tuple(notes)
         marks = diction.predict(self.timing, seq)
         events = [(n.start, n.end, n.midi, n.onset) for n in seq]
@@ -45,9 +54,24 @@ class Expert:
             controls = {**style.options(self.sustain, example), **controls}
         controls.setdefault("density", 0.5)
         path = performer.perform(self.planner, grid, **controls)
+        if shape is not None:
+            path = inflection.apply(path, grid, shape)
         key = [samples, [(n.start, n.end, n.midi, n.initial, n.nucleus) for n in seq]]
         digest = hashlib.sha256(json.dumps(key, separators=(",", ":")).encode()).hexdigest()
         return Proposal(digest, marks, lead, path)
+
+    def observe(self, notes, samples, at, cents):
+        """Read an optional aligned demonstration on its own score clock.
+
+        The returned summaries contain no absolute key, note times or recording.
+        Accumulate the two independently across several examples if desired.
+        """
+        seq = tuple(notes)
+        demo = self.propose(seq, samples, density=0.0)
+        events = np.array([(n.start, n.end, n.midi) for n in seq], dtype=np.int64)
+        holds = style.demonstration(events[:, :2], at, cents)
+        bends = inflection.observe(events, at, cents, demo.performance.center, lead=demo.lead)
+        return holds, bends
 
 
 class Voice:
