@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 502" width="1120" height="502" role="img" aria-labelledby="title desc">
+<title id="title">UTVocal 二代相对损失曲线</title>
+<desc id="desc">分层音色和演唱音高的优化损失继续下降，验证损失先下降后趋于平稳。各条曲线起点均为 100%。</desc>
+<rect width="1120" height="502" rx="18" fill="#f6f8fc"/>
+<g font-family="Inter, Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="34" y="39" font-size="15" font-weight="700" text-anchor="start" fill="#00796f">UTVocal   /   GEN 2</text>
+<text x="34" y="80" font-size="27" font-weight="700" text-anchor="start" fill="#152841">相对损失随优化进度的变化</text>
+<path d="M858 69 L896 69" stroke="#00796f" stroke-width="3" stroke-linecap="round"/>
+<text x="908" y="75" font-size="16" font-weight="600" text-anchor="start" fill="#4c6079">优化</text>
+<path d="M977 69 L1015 69" stroke="#644ec0" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 5"/>
+<text x="1027" y="75" font-size="16" font-weight="600" text-anchor="start" fill="#4c6079">验证</text>
+<rect x="31" y="110" width="519" height="318" rx="13" fill="#fff" stroke="#dfe6ef"/>
+<text x="54" y="148" font-size="20" font-weight="700" text-anchor="start" fill="#152841">分层音色</text>
+<path d="M101 184.0 L474 184.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="89" y="189.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">100%</text>
+<path d="M101 249.0 L474 249.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="89" y="254.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">90%</text>
+<path d="M101 314.0 L474 314.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="89" y="319.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">80%</text>
+<path d="M101 379.0 L474 379.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="89" y="384.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">70%</text>
+<text x="101.0" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">0%</text>
+<text x="194.2" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">25%</text>
+<text x="287.5" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">50%</text>
+<text x="380.8" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">75%</text>
+<text x="474.0" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">100%</text>
+<polyline points="101.0,184.0 119.7,247.7 138.3,262.0 156.9,274.4 175.6,284.1 194.2,291.2 212.9,296.4 231.6,301.6 250.2,305.6 268.9,308.8 287.5,312.0 306.1,314.6 324.8,317.2 343.4,319.2 362.1,320.5 380.8,321.8 399.4,323.1 418.1,324.4 436.7,325.1 455.4,325.7 474.0,326.4" fill="none" stroke="#00796f" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="474" cy="326.4" r="4" fill="#00796f" stroke="white" stroke-width="1.2"/>
+<text x="483" y="331.4" font-size="14" font-weight="700" text-anchor="start" fill="#00796f">78.1%</text>
+<polyline points="101.0,184.0 119.7,249.6 138.3,260.7 156.9,269.2 175.6,275.6 194.2,278.2 212.9,279.6 231.6,280.2 250.2,280.8 268.9,281.5 287.5,282.2 306.1,281.5 324.8,282.2 343.4,281.5 362.1,280.8 380.8,280.8 399.4,280.2 418.1,280.2 436.7,280.2 455.4,280.2 474.0,280.2" fill="none" stroke="#644ec0" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5"/>
+<circle cx="474" cy="280.2" r="4" fill="#644ec0" stroke="white" stroke-width="1.2"/>
+<text x="483" y="285.2" font-size="14" font-weight="700" text-anchor="start" fill="#644ec0">85.2%</text>
+<rect x="570" y="110" width="519" height="318" rx="13" fill="#fff" stroke="#dfe6ef"/>
+<text x="593" y="148" font-size="20" font-weight="700" text-anchor="start" fill="#152841">演唱音高</text>
+<path d="M640 184.0 L1013 184.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="628" y="189.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">100%</text>
+<path d="M640 249.0 L1013 249.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="628" y="254.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">90%</text>
+<path d="M640 314.0 L1013 314.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="628" y="319.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">80%</text>
+<path d="M640 379.0 L1013 379.0" stroke="#dfe6ef" stroke-width="1" stroke-linecap="round"/>
+<text x="628" y="384.0" font-size="14" font-weight="400" text-anchor="end" fill="#4c6079">70%</text>
+<text x="640.0" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">0%</text>
+<text x="733.2" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">25%</text>
+<text x="826.5" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">50%</text>
+<text x="919.8" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">75%</text>
+<text x="1013.0" y="405" font-size="14" font-weight="400" text-anchor="middle" fill="#4c6079">100%</text>
+<polyline points="640.0,184.0 658.6,275.6 677.3,303.6 696.0,312.7 714.6,321.8 733.2,328.9 751.9,334.8 770.5,338.7 789.2,342.6 807.9,345.2 826.5,348.4 845.1,350.4 863.8,353.0 882.5,354.9 901.1,356.2 919.8,358.2 938.4,359.5 957.0,360.8 975.7,361.4 994.4,362.1 1013.0,362.8" fill="none" stroke="#00796f" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1013" cy="362.8" r="4" fill="#00796f" stroke="white" stroke-width="1.2"/>
+<text x="1022" y="367.8" font-size="14" font-weight="700" text-anchor="start" fill="#00796f">72.5%</text>
+<polyline points="640.0,184.0 658.6,273.7 677.3,289.3 696.0,293.8 714.6,296.4 733.2,297.1 751.9,297.8 770.5,297.8 789.2,297.1 807.9,296.4 826.5,295.8 845.1,295.2 863.8,294.5 882.5,293.8 901.1,293.2 919.8,292.6 938.4,291.9 957.0,291.9 975.7,291.2 994.4,291.2 1013.0,291.2" fill="none" stroke="#644ec0" stroke-width="3.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="7 5"/>
+<circle cx="1013" cy="291.2" r="4" fill="#644ec0" stroke="white" stroke-width="1.2"/>
+<text x="1022" y="296.2" font-size="14" font-weight="700" text-anchor="start" fill="#644ec0">83.5%</text>
+<text x="35" y="469" font-size="16" font-weight="400" text-anchor="start" fill="#4c6079">横轴为相对优化进度。各曲线以自身起点为 100%，数值越低表示该项目标误差越小。</text>
+</g>
+</svg>
