@@ -12,6 +12,7 @@ from . import (
     diction,
     effort,
     inflection,
+    levels,
     performer,
     style,
     timbre,
@@ -25,6 +26,15 @@ class Proposal:
     marks: np.ndarray
     lead: int
     performance: performer.Performance
+    syllable_db: np.ndarray | None = None
+
+    def accent(self, note, *, gain=0.0, slope=0.0):
+        """Edit one five-point level target after planning, independently of pitch."""
+        if self.syllable_db is None:
+            raise ValueError("No note accents were requested")
+        return replace(
+            self, syllable_db=levels.edit(self.syllable_db, note, gain=gain, slope=slope)
+        )
 
     def edited(self, pitch, lock):
         """Apply absolute, score-aligned user edits to a new proposal."""
@@ -35,10 +45,11 @@ class Proposal:
 class Expert:
     """Infer note timing, pitch and level from notation before choosing a voice."""
 
-    def __init__(self, planner, timing, sustain=None):
+    def __init__(self, planner, timing, sustain=None, *, accents=None):
         self.planner = planner
         self.timing = timing
         self.sustain = sustain
+        self.accents = accents
 
     def propose(self, notes, samples, *, example=None, shape=None, **controls):
         seq = tuple(notes)
@@ -58,7 +69,8 @@ class Expert:
             path = inflection.apply(path, grid, shape)
         key = [samples, [(n.start, n.end, n.midi, n.initial, n.nucleus) for n in seq]]
         digest = hashlib.sha256(json.dumps(key, separators=(",", ":")).encode()).hexdigest()
-        return Proposal(digest, marks, lead, path)
+        target = None if self.accents is None else self.accents.predict(seq, marks)
+        return Proposal(digest, marks, lead, path, target)
 
     def observe(self, notes, samples, at, cents):
         """Read an optional aligned demonstration on its own score clock.

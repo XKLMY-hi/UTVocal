@@ -6,7 +6,16 @@ From the repository root run python -m examples.gen2_score.
 import numpy as np
 import torch
 
-from utvocal.gen2 import bank, diction, events, performer, review, session, timbre
+from utvocal.gen2 import (
+    bank,
+    diction,
+    events,
+    levels,
+    performer,
+    review,
+    session,
+    timbre,
+)
 
 
 def main():
@@ -15,13 +24,18 @@ def main():
         diction.Syllable(4800, 28800, 67, "s", "o"),
         diction.Syllable(28800, 76800, 69, "r", "a"),
     )
-    expert = session.Expert(performer.Planner().eval(), diction.Diction().eval())
+    neutral = levels.Accents(np.zeros((levels.DIM, len(levels.POSITIONS))))
+    expert = session.Expert(performer.Planner().eval(), diction.Diction().eval(), accents=neutral)
     proposal = expert.propose(notes, 81600, vibrato=[0, 1], windows=[(0.0, 1.0), (0.5, 1.0)])
     frames = np.arange(len(proposal.performance.pitch))
     lock = proposal.performance.active & (frames >= 165) & (frames < 180)
     drawing = proposal.edited(np.zeros(len(frames)), lock)
     assert np.all(drawing.performance.pitch[lock] == 0.0)
     print("Pitch frames", len(frames), "locked", int(lock.sum()))
+    swelling = drawing.accent(1, gain=1.0, slope=6.0)
+    assert np.array_equal(swelling.performance.pitch, drawing.performance.pitch)
+    assert np.allclose(swelling.syllable_db[1, [0, 2, 4]], [-2.0, 1.0, 4.0])
+    print("Vowel levels in dB", swelling.syllable_db[1].round(2))
 
     # These are already resolved OTO intervals. A host supplies stable clip IDs.
     ordinary = [

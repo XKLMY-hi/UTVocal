@@ -15,6 +15,7 @@
 !/tests/test_gen2_excitation.py
 !/tests/test_gen2_gestures.py
 !/tests/test_gen2_inflection.py
+!/tests/test_gen2_levels.py
 !/tests/test_gen2_performer.py
 !/tests/test_gen2_review.py
 !/tests/test_gen2_session.py
@@ -32,6 +33,7 @@
 !/utvocal/gen2/excitation.py
 !/utvocal/gen2/gestures.py
 !/utvocal/gen2/inflection.py
+!/utvocal/gen2/levels.py
 !/utvocal/gen2/performer.py
 !/utvocal/gen2/review.py
 !/utvocal/gen2/session.py
