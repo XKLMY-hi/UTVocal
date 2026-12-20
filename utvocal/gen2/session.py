@@ -37,7 +37,9 @@ class Expert:
         events = [(n.start, n.end, n.midi, n.onset) for n in seq]
         lead = max(0, -int(marks[0, 0]))
         grid = performer.clock(events, samples, lead)
-        if example is not None:
+        if isinstance(example, style.Holds):
+            controls = {**example.options(), **controls}
+        elif example is not None:
             if self.sustain is None:
                 raise ValueError("No example interpreter configured")
             controls = {**style.options(self.sustain, example), **controls}

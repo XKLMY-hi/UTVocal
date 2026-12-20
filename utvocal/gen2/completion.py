@@ -24,6 +24,54 @@ def normalize_tensor(x):
     )
 
 
+def _evidence(slots, present, vowel, pitch, effort):
+    if (
+        slots.ndim != 3
+        or slots.shape[1:] != (5, timbre.DIM)
+        or not slots.is_floating_point()
+        or present.shape != slots.shape[:2]
+        or present.dtype != torch.bool
+        or vowel.shape != slots.shape[:1]
+        or pitch.shape != vowel.shape
+        or effort.shape != vowel.shape
+        or len(slots) == 0
+        or vowel.dtype not in (torch.int32, torch.int64)
+        or not ((vowel >= 0) & (vowel < 5)).all()
+        or not ((pitch >= 0.0) & (pitch <= 127.0) & (effort.abs() <= 1.0)).all()
+    ):
+        raise ValueError("Expected complete vowel slots and one query per row")
+    mask = present & (torch.arange(5, device=slots.device) != vowel[:, None])
+    if not mask.any(-1).all() or not torch.isfinite(slots[mask]).all():
+        raise ValueError("Need finite evidence from another vowel")
+    return mask
+
+
+class RelativeVowels(nn.Module):
+    """Transfer vowel differences while preserving the reference's spectral offset.
+
+    The host supplies two aiueo tables. The first specifies the contrasts at
+    MIDI 60 and the second their change per octave. Only within-table differences
+    are used. The pitch and effort of the observed slots are already projected
+    to the requested settings by the voice field.
+    """
+
+    def __init__(self, contrasts):
+        super().__init__()
+        x = torch.as_tensor(contrasts, dtype=torch.float32)
+        if x.shape != (2, 5, timbre.DIM) or not torch.isfinite(x).all():
+            raise ValueError("Expected finite base and slope tables")
+        self.register_buffer("basis", x.detach().clone())
+
+    def forward(self, slots, present, vowel, pitch, effort):
+        mask = _evidence(slots, present, vowel, pitch, effort)
+        key = ((pitch - 60.0) / 12.0).clamp(-1.5, 1.5)
+        typical = self.basis[0] + key[:, None, None] * self.basis[1]
+        query = typical[torch.arange(len(slots), device=slots.device), vowel]
+        offsets = slots + (query[:, None] - typical)
+        center = torch.where(mask[..., None], offsets, 0.0).sum(1) / mask.sum(1, keepdim=True)
+        return normalize_tensor(center)
+
+
 class Completion(nn.Module):
     """Infer a missing vowel through a shared, pitch-conditioned voice offset.
 
@@ -54,24 +102,9 @@ class Completion(nn.Module):
         self.register_buffer("vowels", torch.eye(5))
 
     def forward(self, slots, present, vowel, pitch, effort):
+        mask = _evidence(slots, present, vowel, pitch, effort)
         n = slots.shape[0]
-        if (
-            slots.shape != (n, 5, timbre.DIM)
-            or present.shape != (n, 5)
-            or present.dtype != torch.bool
-            or vowel.shape != (n,)
-            or pitch.shape != (n,)
-            or effort.shape != (n,)
-            or n == 0
-            or vowel.dtype not in (torch.int32, torch.int64)
-            or not ((vowel >= 0) & (vowel < 5)).all()
-            or not ((pitch >= 0.0) & (pitch <= 127.0) & (effort.abs() <= 1.0)).all()
-        ):
-            raise ValueError("Expected complete vowel slots and one query per row")
         selected = self.vowels[vowel]
-        mask = present & ~selected.bool()
-        if not mask.any(-1).all():
-            raise ValueError("Need an observed vowel other than the one to complete")
         context = torch.stack(((pitch - 60.0) / 12.0, effort), -1)
         x = torch.cat((self.vowels.expand(n, -1, -1), context[:, None].expand(-1, 5, -1)), -1)
         typical = normalize_tensor(self.shape(x))
@@ -122,7 +155,11 @@ def complete(model, bank, field, request):
     slots[0, keys] = timbre.predict(field, np.stack(x))
     mask = np.zeros((1, 5), bool)
     mask[0, keys] = True
-    device = next(model.parameters()).device
+    # A fixed phonetic contrast can be supplied entirely as a registered buffer.
+    first = next(model.parameters(), None)
+    if first is None:
+        first = next(model.buffers(), None)
+    device = first.device if first is not None else torch.device("cpu")
     args = [
         torch.as_tensor(a, device=device)
         for a in [slots, mask, [target], [float(request.midi)], [float(request.effort)]]

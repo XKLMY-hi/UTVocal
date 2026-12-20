@@ -6,7 +6,7 @@ From the repository root run python -m examples.gen2_score.
 import numpy as np
 import torch
 
-from utvocal.gen2 import bank, diction, performer, session, timbre
+from utvocal.gen2 import bank, diction, events, performer, review, session, timbre
 
 
 def main():
@@ -23,27 +23,44 @@ def main():
     assert np.all(drawing.performance.pitch[lock] == 0.0)
     print("Pitch frames", len(frames), "locked", int(lock.sum()))
 
+    # These are already resolved OTO intervals. A host supplies stable clip IDs.
+    ordinary = [
+        review.Entry("a", "so_C4", 0, 19200, 110, 0, 65),
+        review.Entry("b", "ra_C4", 0, 19200, 80, 0, 40),
+        review.Entry("c", "ra_A4", 0, 19200, 80, 0, 40),
+    ]
+    tail = review.Entry("d", "release", 0, 9600, 0, 0, 0)
+    mapping = {
+        row.uid: review.Assignment("voice", "main", cv, layer=layer)
+        for row, cv, layer in zip(ordinary, ["so", "ra", "ra"], ["C4", "C4", "A4"], strict=True)
+    }
+    mapping[tail.uid] = review.Assignment("tail_exhale", "main", variant="soft")
+    approved = review.Review([*ordinary, tail], mapping)
+
     # Synthetic formant shapes exercise the API. No recognizable voice is used.
-    def make(name, cv, mid, layer, k):
+    def analyze(row):
+        mid, k = {"a": (60, 7.0), "b": (60, 8.0), "c": (69, 9.0)}[row.clip]
         x = np.linspace(0.0, 1.0, timbre.DIM)
         spectrum = timbre.normalize(0.15 * np.sin(k * x))
-        return bank.Take(name, name, "main", cv, mid, tuple(spectrum.tolist()), layer=layer)
+        return mid, spectrum
 
-    store = bank.Bank(
-        [
-            make("a", "so", 60, "C4", 7.0),
-            make("b", "ra", 60, "C4", 8.0),
-            make("c", "ra", 69, "A4", 9.0),
-        ]
-    )
+    store, skipped = approved.extract(analyze)
+    assert not skipped and tail.uid not in store.takes
+    # Merely assigning a breath variant never inserts a breath.
+    lane = events.render(81600, [(4800, 76800)], [], None)
+    assert not lane.any()
+    pin = ordinary[1].uid
     field = session.Voice(store, timbre.ColorField().eval(), "main")
-    lane = [bank.Request("main", "so", 67), bank.Request("main", "ra", 69, -1.0, uid="b")]
+    lane = [
+        bank.Request("main", "so", 67),
+        bank.Request("main", "ra", 69, bank.EFFORT["Low"], uid=pin),
+    ]
     target, evidence = field.predict(lane)
-    assert evidence[1].ids == ("b",)
+    assert evidence[1].ids == (pin,)
     assert evidence[1].unknown_effort and evidence[1].inferred_effort
-    assert notes[1].midi == 69 and store.takes["b"].pitch == 60
+    assert notes[1].midi == 69 and store.takes[pin].pitch == 60
     assert target.shape == (2, timbre.DIM)
-    print("Source register", store.takes["b"].layer, "target key", notes[1].midi)
+    print("Source register", store.takes[pin].layer, "target key", notes[1].midi)
     print("Note targets", target.shape, "selection", evidence[1].match)
 
 

@@ -218,21 +218,56 @@ def _limit_steps(values, active, maximum=95.0):
     return result
 
 
-def _oscillations(grid, probability, choice, preference, density):
-    use = probability > 1.0 - preference
-    if density is not None:
-        # A cap on the fraction of eligible holds per phrase. Pinned gestures
-        # are outside this budget. Ranking never depends on playback pitch.
-        if not 0.0 <= density <= 1.0:
-            raise ValueError("Density must lie in [0,1]")
-        starts = np.flatnonzero(grid.neighbors[:, 0] == grid.neighbors[:, 1])
-        auto = (choice == -1) & (grid.duration >= 0.50)
-        use &= auto
-        for lo, hi in zip(starts, np.r_[starts[1:], len(use)], strict=True):
-            k = int(np.floor(np.count_nonzero(auto[lo:hi]) * density + 0.5))
-            candidates = lo + np.flatnonzero(use[lo:hi])
-            rank = np.argsort(-probability[candidates], kind="stable")
-            use[candidates[rank[k:]]] = False
+def select_holds(
+    probability, duration, first, *, vibrato=None, preference=0.5, density=None, scope="phrase"
+):
+    """Select vibrato before rendering, including across separately rendered phrases.
+
+    The host can concatenate per-note probabilities, durations in seconds and
+    phrase-start flags, then split the returned boolean mask at its own boundaries.
+    Pinned choices are outside the automatic budget. Scores with many isolated
+    sustains can round once across the whole score to avoid rounding every
+    half-vote up. Within a phrase the strongest candidates always win first.
+    """
+    p, d, start = np.asarray(probability, float), np.asarray(duration, float), np.asarray(first)
+    choice = np.full(p.shape, -1) if vibrato is None else np.asarray(vibrato)
+    if (
+        p.ndim != 1
+        or not len(p)
+        or p.shape != d.shape
+        or start.shape != p.shape
+        or start.dtype != bool
+        or not start[0]
+        or choice.shape != p.shape
+        or not np.isin(choice, [-1, 0, 1]).all()
+        or not (d > 0.0).all()
+        or not np.isfinite(d).all()
+        or not ((p >= 0.0) & (p <= 1.0)).all()
+        or not 0.0 <= preference <= 1.0
+        or scope not in ("phrase", "score")
+        or (density is not None and not 0.0 <= density <= 1.0)
+    ):
+        raise ValueError("Invalid hold controls or phrase boundaries")
+    use = p > 1.0 - preference
+    if density is None:
+        return np.where(choice == -1, use, choice == 1)
+    auto = (choice == -1) & (d >= 0.50)
+    use &= auto
+    starts = np.flatnonzero(start)
+    priority = np.zeros(len(use))
+    for lo, hi in zip(starts, np.r_[starts[1:], len(use)], strict=True):
+        count = np.count_nonzero(auto[lo:hi])
+        candidates = lo + np.flatnonzero(use[lo:hi])
+        rank = candidates[np.argsort(-p[candidates], kind="stable")]
+        if scope == "phrase":
+            use[rank[int(np.floor(count * density + 0.5)) :]] = False
+        elif len(rank):
+            priority[rank] = (np.arange(len(rank)) + 0.5) / count
+    if scope == "score":
+        k = int(np.floor(np.count_nonzero(auto) * density + 0.5))
+        ids = np.flatnonzero(use)
+        order = np.lexsort((ids, -p[ids], priority[ids]))
+        use[ids[order[k:]]] = False
     return np.where(choice == -1, use, choice == 1)
 
 
@@ -245,15 +280,18 @@ def perform(
     vibrato=None,
     amount=0.78,
     density=None,
+    scope="phrase",
+    motion=None,
     cadence="release",
     windows=None,
 ):
     """Decode a score without acoustic input or a reference pitch track.
 
     Individual overrides use -1 auto, 0 straight, 1 vibrato. Amount controls
-    depth, preference controls the gate and density caps automatic use within
-    each phrase. Optional windows are fractions of the written note. They can
-    restrict vibrato to a late sustain. A hand edit replaces any active frames.
+    depth, preference controls the gate and density limits automatic use per
+    phrase or score. Optional windows are fractions of the written note. They can
+    restrict vibrato to a late sustain. Motion optionally supplies typical depth
+    in cents, Hz and confidence for automatic gestures. A hand edit comes last.
     """
     if model.training:
         raise ValueError("Set the planner to evaluation mode")
@@ -275,11 +313,39 @@ def perform(
     choice = np.full(len(actions), -1) if vibrato is None else np.asarray(vibrato)
     if choice.shape != probability.shape or not np.isin(choice, [-1, 0, 1]).all():
         raise ValueError("Expected one vibrato choice per note")
-    use = _oscillations(grid, probability, choice, preference, density)
+    first = grid.neighbors[:, 0] == grid.neighbors[:, 1]
+    use = select_holds(
+        probability,
+        grid.duration,
+        first,
+        vibrato=choice,
+        preference=preference,
+        density=density,
+        scope=scope,
+    )
     length = grid.duration[grid.index]
     # A short automatic hold rarely has space for several complete cycles.
     room = np.clip((length - 0.35) / 0.25, 0.0, 1.0)
     room = np.where(choice[grid.index] == 1, 1.0, room)
+    if motion is not None:
+        hint = np.asarray(motion, float)
+        if (
+            hint.shape != (3,)
+            or not 0.0 < hint[0] <= 150.0
+            or not 3.5 <= hint[1] <= 8.5
+            or not 0.0 <= hint[2] <= 1.0
+        ):
+            raise ValueError("Expected depth, rate and confidence")
+        peak, hz, confidence = hint
+        auto = (choice[grid.index] == -1) & grid.active & use[grid.index]
+        if auto.any() and confidence > 0.0:
+            maxima = np.zeros(len(actions))
+            np.maximum.at(maxima, grid.index[auto], depth[auto])
+            typical = np.median(maxima[maxima > 0.0]) if maxima.any() else 0.0
+            if typical > 0.0:
+                scale = np.clip(peak / (0.78 * typical), 0.5, 1.5)
+                depth[auto] *= 1.0 + confidence * (scale - 1.0)
+                rate[auto] += confidence * (hz - rate[auto])
     depth = depth * use[grid.index] * grid.active * amount * room
 
     def taper(t):

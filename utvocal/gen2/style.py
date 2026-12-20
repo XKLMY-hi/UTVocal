@@ -27,6 +27,116 @@ class Observation:
     depth: float | None
 
 
+@dataclass(frozen=True)
+class Holds:
+    """Aggregate evidence only. No melody, syllables or note timings are retained."""
+
+    count: int = 0
+    periodic: int = 0
+    total_depth: float = 0.0
+    total_rate: float = 0.0
+
+    def __post_init__(self):
+        if (
+            type(self.count) is not int
+            or type(self.periodic) is not int
+            or not 0 <= self.periodic <= self.count
+            or not 0.0 <= self.total_depth <= 150.0 * self.periodic
+            or (self.periodic > 0 and self.total_depth == 0.0)
+            or not 3.5 * self.periodic <= self.total_rate <= 8.5 * self.periodic
+        ):
+            raise ValueError("Invalid sustain evidence")
+
+    def __add__(self, other):
+        if not isinstance(other, Holds):
+            return NotImplemented
+        return Holds(
+            self.count + other.count,
+            self.periodic + other.periodic,
+            self.total_depth + other.total_depth,
+            self.total_rate + other.total_rate,
+        )
+
+    def options(self, *, motion=True):
+        if self.count < 3:
+            return {}
+        result = {"scope": "score", "density": (self.periodic + 1) / (self.count + 2)}
+        if motion and self.periodic >= 3:
+            n = self.periodic
+            result["motion"] = (self.total_depth / n, self.total_rate / n, n / (n + 4))
+        return result
+
+
+def _hold(t, y):
+    """Fit a periodic component after removing a smooth pitch approach."""
+    if np.ptp(t) < 0.36 or (abs(np.diff(y)) > 180.0).any():
+        return Holds()
+    u = t - t.mean()
+    q = np.linalg.qr(np.stack((np.ones(len(t)), u, u * u), -1))[0]
+    residual = y - q @ (q.T @ y)
+    power = residual @ residual
+    if power < len(y) * 25.0:
+        return Holds(1)
+    hz = np.arange(3.5, 8.51, 0.125)
+    a = 2.0 * np.pi * hz[:, None] * u
+    h = np.stack((np.sin(a), np.cos(a)), -1)
+    h -= q @ (q.T @ h)
+    coef = np.linalg.pinv(h) @ residual
+    fit = (h @ coef[..., None])[..., 0]
+    error = np.square(fit - residual).sum(1)
+    k = int(error.argmin())
+    rate = float(hz[k])
+    depth = float(np.linalg.norm(coef[k]))
+    if depth > 150.0:
+        return Holds()
+    if depth < 18.0 or rate * np.ptp(t) < 2.0 or error[k] > 0.5 * power:
+        return Holds(1)
+    for part in np.array_split(np.arange(len(y)), 2):
+        comp = fit[k, part]
+        if residual[part] @ comp < 0.2 * (comp @ comp):
+            return Holds(1)
+    return Holds(1, 1, depth, rate)
+
+
+def demonstration(spans, samples, cents):
+    """Summarize an explicitly selected, scored performance on a 48 kHz clock.
+
+    Only include reliable voiced observations. Sample positions may be sparse.
+    A reference without enough voiced long notes yields no recommendation.
+    """
+    ranges, at, values = np.asarray(spans), np.asarray(samples), np.asarray(cents, float)
+    if (
+        ranges.ndim != 2
+        or ranges.shape[1] != 2
+        or len(ranges) == 0
+        or not np.issubdtype(ranges.dtype, np.integer)
+        or (ranges[:, 0] < 0).any()
+        or (ranges[:, 1] <= ranges[:, 0]).any()
+        or (ranges[:-1, 1] > ranges[1:, 0]).any()
+        or at.ndim != 1
+        or at.shape != values.shape
+        or (at < 0).any()
+        or (at[1:] <= at[:-1]).any()
+        or not np.issubdtype(at.dtype, np.integer)
+        or not np.isfinite(values).all()
+        or (abs(values) > 7000.0).any()
+    ):
+        raise ValueError("Expected ordered note spans and reliable voiced observations")
+    result = Holds()
+    for a, b in ranges:
+        if b - a < 0.65 * SR:
+            continue
+        low, high = a + 0.12 * SR, min(b - 0.08 * SR, a + 0.96 * SR)
+        i, j = np.searchsorted(at, [low, high])
+        if j - i < 32:
+            continue
+        t = (at[i:j] - low) / SR
+        if np.ptp(t) < 0.8 * (high - low) / SR or np.diff(t).max() > 0.06:
+            continue
+        result += _hold(t, values[i:j])
+    return result
+
+
 def observe(cents, voiced):
     """Summarize local periodic motion on the same 5 ms clock as the editor."""
     f = np.asarray(cents, float)

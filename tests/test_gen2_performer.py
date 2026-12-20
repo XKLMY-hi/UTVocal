@@ -62,6 +62,41 @@ class TestPerformance(unittest.TestCase):
         w = pc.perform(self.model, g, preference=1.0, density=0.5)
         self.assertEqual(sum(w.depth[g.index == i].any() for i in range(4)), 2)
 
+    def test_whole_score_density_and_pins(self):
+        phrase = np.ones(8, bool)
+        dur = np.ones(8)
+        confidence = np.linspace(0.6, 0.95, 8)
+
+        def choose(**kwargs):
+            return pc.select_holds(confidence, dur, phrase, **kwargs)
+
+        self.assertEqual(choose(density=0.5).sum(), 8)
+        last = np.zeros(8, bool)
+        for k in range(9):
+            current = choose(density=k / 8, scope="score")
+            self.assertEqual(current.sum(), k)
+            self.assertTrue(np.all(current >= last))
+            np.testing.assert_array_equal(current, np.arange(8) >= 8 - k)
+            last = current
+        protected = [1] + [-1] * 6 + [0]
+        result = choose(density=0.5, scope="score", vibrato=protected)
+        np.testing.assert_array_equal(result, [1, 0, 0, 0, 1, 1, 1, 0])
+        phrase[0] = False
+        with self.assertRaises(ValueError):
+            choose()
+
+    def test_score_distribution_short_notes_and_ties(self):
+        p = [0.6, 0.9, 0.7, 0.8, 0.99, 1.0]
+        d = [1.0, 1.0, 1.0, 1.0, 0.1, 0.2]
+        first = np.array([1, 0, 1, 0, 0, 0], bool)
+        result = pc.select_holds(p, d, first, density=0.5, scope="score")
+        np.testing.assert_array_equal(result, [0, 1, 0, 1, 0, 0])
+        tied = pc.select_holds(np.ones(6), d, first, density=0.5, scope="score")
+        np.testing.assert_array_equal(tied, [1, 0, 1, 0, 0, 0])
+        for bad in [dict(scope="unknown"), dict(preference=-1), dict(density=np.nan)]:
+            with self.assertRaises(ValueError):
+                pc.select_holds(p, d, first, **bad)
+
     def test_late_vibrato_and_locked_frames(self):
         g = self.g
         p = pc.perform(self.model, g, vibrato=[1] * 4, windows=[(0.5, 1.0)] * 4)

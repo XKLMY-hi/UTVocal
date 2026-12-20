@@ -98,6 +98,44 @@ class TestSession(unittest.TestCase):
         )
         np.testing.assert_array_equal(r.performance.center, q.performance.center)
 
+    def test_scored_demonstration_keeps_only_sustain_statistics(self):
+        t = np.arange(0, 4 * 48000, 480)
+        spans = [(i * 48000, (i + 1) * 48000) for i in range(4)]
+        y = 32.0 * np.sin(2.0 * np.pi * 5.25 * t / 48000)
+        y[t >= 3 * 48000] = 0.0
+        demo = style.demonstration(spans, t, y)
+        self.assertEqual((demo.count, demo.periodic), (4, 3))
+        self.assertAlmostEqual(demo.total_depth, 96.0, places=3)
+        self.assertAlmostEqual(demo.total_rate, 15.75, places=3)
+        transposed = style.demonstration(spans, t, y + 1200.0)
+        self.assertAlmostEqual(demo.total_depth, transposed.total_depth, places=3)
+        self.assertEqual((demo + demo).count, 8)
+        self.assertEqual(style.Holds(2).options(), {})
+        self.assertEqual(style.demonstration(spans, t[::10], y[::10]).options(), {})
+        self.assertEqual(demo.options(motion=False), dict(scope="score", density=4.0 / 6.0))
+        with self.assertRaises(ValueError):
+            style.demonstration(spans, t[::-1], y)
+        with self.assertRaises(ValueError):
+            style.Holds(1, 2)
+        with self.assertRaises(ValueError):
+            style.demonstration(spans, t, np.full(len(t), np.nan))
+
+    def test_motion_never_changes_explicit_gestures_or_center(self):
+        hint = style.Holds(20, 18, 18.0 * 40.0, 18.0 * 7.0)
+        controls = dict(preference=1.0, density=1.0, vibrato=[1, -1])
+        p = self.expert.propose(self.score, 96000, **controls)
+        q = self.expert.propose(self.score, 96000, example=hint, **controls)
+        i = int((48000 + p.lead + 119) // 240)
+        np.testing.assert_array_equal(p.performance.pitch[:i], q.performance.pitch[:i])
+        np.testing.assert_array_equal(p.performance.center, q.performance.center)
+        np.testing.assert_array_equal(p.performance.db, q.performance.db)
+        self.assertGreater(np.max(abs(p.performance.pitch[i:] - q.performance.pitch[i:])), 1.0)
+        explicit = self.expert.propose(self.score, 96000, example=hint, motion=None, **controls)
+        np.testing.assert_array_equal(p.performance.pitch, explicit.performance.pitch)
+        for bad in [(30.0, 10.0, 0.9), (0.0, 5.0, 1.0), (50.0, 5.0, 1.4), [1.0]]:
+            with self.assertRaises(ValueError):
+                self.expert.propose(self.score, 96000, motion=bad)
+
     def test_missing_vowel_is_a_distinct_automatic_path(self):
         model = completion.Completion().eval()
         v = session.Voice(self.bank, self.color, "voice", self.axis, model)
@@ -119,6 +157,34 @@ class TestSession(unittest.TestCase):
                 v.predict([row])
         with self.assertRaises(bank.MissingVowel):
             session.Voice(self.bank, self.color, "voice").predict([other])
+
+    def test_relative_vowels_transfer_only_the_contrast(self):
+        basis = torch.zeros(2, 5, 48)
+        basis[0, 1, :2] = torch.tensor([0.2, -0.2])
+        basis[1, 1, :2] = torch.tensor([0.1, -0.1])
+        model = completion.RelativeVowels(basis).eval()
+        slots = torch.zeros(2, 5, 48)
+        slots[:, 0, 2:4] = torch.tensor([0.4, -0.4])
+        mask = torch.zeros(2, 5, dtype=torch.bool)
+        mask[:, :2] = True
+        slots[:, 1] = torch.nan
+        args = (mask, torch.tensor([1, 1]), torch.tensor([60.0, 72.0]), torch.zeros(2))
+        y = model(slots, *args)
+        torch.testing.assert_close(
+            y[:, :4], torch.tensor([[0.2, -0.2, 0.4, -0.4], [0.3, -0.3, 0.4, -0.4]])
+        )
+        basis.add_(0.7)
+        shifted = completion.RelativeVowels(basis).eval()
+        torch.testing.assert_close(shifted(slots, *args), y)
+        voice = session.Voice(self.bank, self.color, "voice", completer=model)
+        val, records = voice.predict([replace(self.req, syllable="ki", uid=None)])
+        self.assertEqual(records[0].match, "inferred_vowel")
+        self.assertTrue(np.isfinite(val).all())
+        with self.assertRaises(ValueError):
+            completion.RelativeVowels(torch.ones(1, 5, 48))
+        slots[0, 0, 0] = torch.nan
+        with self.assertRaises(ValueError):
+            model(slots, *args)
 
     def test_completion_cannot_see_its_own_target(self):
         model = completion.Completion().eval()
