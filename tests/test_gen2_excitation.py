@@ -48,6 +48,33 @@ class ExcitationTests(unittest.TestCase):
             else:
                 self.assertFalse(torch.equal(p[:, 0], p[:, -1]))
 
+    def test_upper_only_keeps_low_harmonics_and_controls_noise(self):
+        with torch.no_grad():
+            self.net.mapping[-1].bias.fill_(3.0)
+        c = self.c.clone()
+        c[:, 0] = -2400.0
+        c[:, 1] = -1200.0
+        h, n = self.net(self.x, c)
+        a, b = self.net.upper(self.x, c)
+        low = self.net.hz <= 640.0
+        high = self.net.hz >= 1120.0
+        self.assertFalse(a[..., low].any())
+        self.assertFalse(b[:, 0, low].any())
+        self.assertTrue((b[:, 1, low] > -6.0).all() and (b[:, 1, low] < 0.0).all())
+        self.assertTrue((b[:, 2:, low] == -6.0).all())
+        torch.testing.assert_close(a[..., high], h[..., high] * 0.5)
+        torch.testing.assert_close(b[..., high], n[..., high])
+        self.assertTrue((a.abs() <= 3.0).all() and (b.abs() <= 9.0).all())
+
+    def test_upper_shelf_is_explicit_and_bypassable(self):
+        shift = self.net.upper(self.x, self.c)
+        self.assertFalse(shift[0].any())
+        self.assertTrue((shift[1] < 0.0).any())
+        out = color(self.h, self.n, shift, amount=0.0)
+        self.assertTrue(torch.equal(out[0], self.h) and torch.equal(out[1], self.n))
+        with self.assertRaises(ValueError):
+            self.net.upper(self.x, self.c[:, 1:])
+
     def test_gradient(self):
         u, v = color(self.h, self.n, self.net(self.x, self.c))
         (u.mean() - v.mean()).backward()

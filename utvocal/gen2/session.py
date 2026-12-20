@@ -20,6 +20,63 @@ from . import (
 from .bank import MissingVowel, mix
 
 
+def retime(notes, marks, edits):
+    """Apply explicit consonant durations and vowel landings before computing lead.
+
+    Each edit names a zero-based note. landing_ms is relative to its written
+    start. width_ms is the consonant duration. Unspecified values are kept.
+    Never shorten another note or silently clip an out-of-range request.
+    """
+    seq = tuple(notes)
+    raw = np.asarray(marks)
+    if (
+        not seq
+        or any(not isinstance(n, diction.Syllable) for n in seq)
+        or raw.shape != (len(seq), 2)
+        or not np.issubdtype(raw.dtype, np.signedinteger)
+        or not isinstance(edits, (list, tuple))
+    ):
+        raise ValueError("Expected syllables, integer marks and a list of timing edits")
+    scale = performer.SR / 1000
+    start = np.array([n.start for n in seq], dtype=np.int64)
+    out = raw.astype(np.int64, copy=True)
+    if not np.array_equal(diction.project(seq, (out.astype(float) - start[:, None]) / scale), out):
+        raise ValueError("Invalid initial articulation marks")
+    seen = set()
+    for edit in edits:
+        if (
+            not isinstance(edit, dict)
+            or set(edit) - {"note", "landing_ms", "width_ms"}
+            or len(edit) < 2
+            or type(edit.get("note")) is not int
+            or not 0 <= edit["note"] < len(seq)
+            or edit["note"] in seen
+        ):
+            raise ValueError("Name each edited note once and specify one or both timings")
+        i = edit["note"]
+        seen.add(i)
+        for k in ("landing_ms", "width_ms"):
+            if k in edit:
+                value = edit[k]
+                if (
+                    type(value) not in (float, int)
+                    or not (-220.0 if k == "landing_ms" else 0.0) <= value <= 240.0
+                ):
+                    raise ValueError("Invalid timing in milliseconds")
+        onset, vowel = out[i]
+        width = vowel - onset
+        if "width_ms" in edit:
+            width = round(edit["width_ms"] * scale)
+            if not seq[i].initial and edit["width_ms"] != 0.0:
+                raise ValueError("A plain vowel cannot acquire a consonant")
+        if "landing_ms" in edit:
+            vowel = start[i] + round(edit["landing_ms"] * scale)
+        out[i] = (vowel - width, vowel)
+    if not np.array_equal(diction.project(seq, (out - start[:, None]) / scale), out):
+        raise ValueError("Requested timing conflicts with the available note span")
+    return out
+
+
 @dataclass(frozen=True)
 class Proposal:
     score_id: str
@@ -51,9 +108,11 @@ class Expert:
         self.sustain = sustain
         self.accents = accents
 
-    def propose(self, notes, samples, *, example=None, shape=None, **controls):
+    def propose(self, notes, samples, *, example=None, shape=None, timing_edits=(), **controls):
         seq = tuple(notes)
         marks = diction.predict(self.timing, seq)
+        if not isinstance(timing_edits, (list, tuple)) or timing_edits:
+            marks = retime(seq, marks, timing_edits)
         events = [(n.start, n.end, n.midi, n.onset) for n in seq]
         lead = max(0, -int(marks[0, 0]))
         grid = performer.clock(events, samples, lead)

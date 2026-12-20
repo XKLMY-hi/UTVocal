@@ -131,6 +131,25 @@ class Excitation(nn.Module):
         source = 5.0 * torch.tanh(a / 2.0) @ self.periodic
         return (source + 2.0 * torch.tanh(c) * tilt).clamp(-6.0, 6.0), noise
 
+    def upper(self, spectrum, cents):
+        """Return an optional high-band correction with a low noise shelf.
+
+        The periodic source keeps its low bands and uses at most half the
+        proposed correction above the crossover. The diffuse source fades
+        between pitch-dependent attenuation and its predicted gains. Even
+        with a neutral predictor the shelf is active. Gate it with color().
+        """
+
+        def ramp(x):
+            u = x.clamp(0.0, 1.0)
+            return u.square() * (3.0 - 2.0 * u)
+
+        periodic, noise = self(spectrum, cents)
+        upper = ramp((self.hz - 640.0) / 480.0)
+        f0 = 440.0 * torch.exp2(cents / 1200.0)
+        shelf = -6.0 * ramp((f0 - 160.0) / 150.0) * (1.0 - upper)
+        return 0.5 * periodic * upper, noise * upper + shelf
+
 
 def color(h, n, shift, amount=1.0):
     """Keep combined filter power per frame. This does not guarantee equal loudness.

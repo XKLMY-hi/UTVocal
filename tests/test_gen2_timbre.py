@@ -86,6 +86,41 @@ class TestTimbre(unittest.TestCase):
             with self.assertRaises(ValueError):
                 conditioning.condition(x, note, active, target, **args)
 
+    def test_detail_amount_matches_two_pass_spectral_fusion(self):
+        rng = np.random.default_rng(128)
+        x = tc.normalize(rng.normal(size=(100, tc.DIM)))
+        index = np.repeat(np.arange(4), 25)
+        region = np.arange(100) % 25 >= 3
+        target, head = rng.normal(size=(2, 4, tc.DIM))
+
+        def run(**options):
+            return conditioning.condition(x, index, region, target, attacks=head, **options)
+
+        left = [0.0, 0.65, 0.77, 0.0]
+        right = [1.0, 1.0, 0.0, 0.0]
+        both = run(amount=left, detail_amount=right)
+        np.testing.assert_array_equal(both[:, tc.ENVELOPE], run(amount=left)[:, tc.ENVELOPE])
+        np.testing.assert_array_equal(both[:, 32:], run(amount=right)[:, 32:])
+        np.testing.assert_array_equal(both[index == 3], x[index == 3])
+        np.testing.assert_array_equal(both[~region], x[~region])
+        np.testing.assert_array_equal(run(amount=0.65), run(amount=0.65, detail_amount=0.65))
+        self.assertGreater(np.max(abs(both[index == 0, 32:] - x[index == 0, 32:])), 0.1)
+
+    def test_zero_amount_preserves_raw_channels_and_rejects_bad_detail(self):
+        x = np.random.default_rng(11).normal(size=(21, tc.DIM))
+        index = np.zeros(21, int)
+        region = np.ones(21, bool)
+        target = np.zeros((1, tc.DIM))
+
+        def run(**kw):
+            return conditioning.condition(x, index, region, target, **kw)
+
+        np.testing.assert_array_equal(run(amount=0.0, detail_amount=0.9)[:, :32], x[:, :32])
+        np.testing.assert_array_equal(run(amount=0.9, detail_amount=0.0)[:, 32:], x[:, 32:])
+        for value in (True, 1.1, -0.1, "1", float("nan"), [0.1, 0.2], [[0.8]]):
+            with self.assertRaises(ValueError):
+                run(amount=0.0, detail_amount=value)
+
     def test_pin_target_and_layer_are_distinct(self):
         req = replace(self.req, uid="0")
         a = self.bank.resolve(req)

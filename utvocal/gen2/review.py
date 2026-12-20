@@ -9,6 +9,34 @@ from types import MappingProxyType
 from . import bank, events
 
 
+def interval(samples, rate, offset_ms, cutoff_ms):
+    """Convert UTAU timing to a nonempty half-open interval on the recording clock.
+
+    Negative cutoff is length from the offset. Positive cutoff trims the end.
+    OTO decimals may be rounded. Accept a nominal overrun only if the endpoint
+    maps back to the last boundary, without truncating an extra sample.
+    """
+    if (
+        type(samples) is not int
+        or not 0 < samples < 2**53
+        or type(rate) is not int
+        or not 0 < rate < 2**53
+        or any(
+            type(v) not in (int, float) or not -(2**53) < v < 2**53 for v in (offset_ms, cutoff_ms)
+        )
+        or offset_ms < 0
+    ):
+        raise ValueError("Invalid recording clock or OTO times")
+    end_ms = offset_ms - cutoff_ms if cutoff_ms < 0 else samples * 1000.0 / rate - cutoff_ms
+    scale = rate / 1000.0
+    first = round(offset_ms * scale)
+    pos = end_ms * scale
+    last = round(pos)
+    if not 0 <= first < last <= samples or pos >= samples + 0.5:
+        raise ValueError("Empty or out-of-range OTO interval")
+    return first, last
+
+
 @dataclass(frozen=True)
 class Entry:
     """One OTO interval. Clip is a host-supplied stable recording identifier."""
@@ -94,6 +122,56 @@ class Assignment:
             or not bank._name(self.variant)
         ):
             raise ValueError("Choose a voice and variant for a special sample")
+
+
+@dataclass(frozen=True)
+class Group:
+    """Strip literal affixes for a group of ordinary OTO aliases."""
+
+    voice: str
+    prefix: str = ""
+    suffix: str = ""
+    layer: str | None = None
+    effort: float | None = None
+
+    def __post_init__(self):
+        bank._check("a", self.voice, None, self.layer, 60.0, self.effort)
+        for part in (self.prefix, self.suffix):
+            if not isinstance(part, str) or len(part) > 256 or not part.isprintable():
+                raise ValueError("Expected a literal prefix and suffix")
+
+    def strip(self, alias):
+        if not bank._name(alias):
+            raise ValueError("Invalid alias")
+        if not alias.startswith(self.prefix) or not alias.endswith(self.suffix):
+            return None
+        i, j = len(self.prefix), len(alias) - len(self.suffix)
+        return alias[i:j] if i < j else None
+
+
+def suggest(alias, groups, parse):
+    """Propose one ordinary assignment. Ambiguity requires manual review.
+
+    The host parser returns (syllable, previous vowel) or None. Special
+    events can only come from explicit decisions on the review sheet.
+    """
+    if not bank._name(alias) or not callable(parse):
+        raise ValueError("Expected an alias and a phone parser")
+    hits = []
+    for group in groups:
+        if not isinstance(group, Group):
+            raise ValueError("Invalid ordinary group")
+        text = group.strip(alias)
+        if text is None:
+            continue
+        parts = parse(text)
+        if parts is None:
+            continue
+        syllable, context = parts
+        hits.append(Assignment("voice", group.voice, syllable, group.layer, context, group.effort))
+    if len(hits) > 1:
+        raise ValueError("More than one group matches the same alias")
+    return hits[0] if hits else Assignment("exclude")
 
 
 class Review:

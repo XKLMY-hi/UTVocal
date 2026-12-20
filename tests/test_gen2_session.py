@@ -66,6 +66,51 @@ class TestSession(unittest.TestCase):
         np.testing.assert_array_equal(edited.marks, p.marks)
         self.assertEqual(len(edited.performance.pitch), (96000 + p.lead + 239) // 240)
 
+    def test_timing_edits_recompute_lead_and_preserve_unspecified_marks(self):
+        notes = self.score
+        old = self.expert.propose(notes, 96000)
+        new = self.expert.propose(
+            notes, 96000, timing_edits=[dict(note=0, width_ms=100.0, landing_ms=-15.0)]
+        )
+        self.assertEqual(new.score_id, old.score_id)
+        self.assertEqual(new.lead, 5520)
+        self.assertEqual(len(new.performance.pitch), (96000 + 5520 + 239) // 240)
+        np.testing.assert_array_equal(new.marks[0], [-5520, -720])
+        np.testing.assert_array_equal(new.marks[1], old.marks[1])
+        changed = session.retime(
+            notes, new.marks, [dict(note=0, landing_ms=20.0), dict(note=1, landing_ms=-10.0)]
+        )
+        np.testing.assert_array_equal(changed, [[-3840, 960], [47520, 47520]])
+        np.testing.assert_array_equal(new.marks[0], [-5520, -720])
+        again = session.retime(notes, changed, [dict(note=0, width_ms=80.0)])
+        np.testing.assert_array_equal(again, [[-2880, 960], [47520, 47520]])
+
+    def test_timing_edits_reject_overlap_clipping_and_invalid_values(self):
+        notes = self.score
+        old = self.expert.propose(notes, 96000)
+        a = dict(note=0, width_ms=50.0)
+        for edits in (
+            [a, a],
+            [{}],
+            [dict(note=-1, width_ms=20.0)],
+            [dict(note=1, width_ms=40.0)],
+            [dict(note=True, landing_ms=20.0)],
+            [dict(note=0, width_ms=None)],
+            [dict(note=0, width_ms=-1.0)],
+            [dict(note=0, landing_ms=float("nan"))],
+            [dict(note=0, landing_ms=200.0)],
+            [dict(note=0, landing_ms=-210.0, width_ms=60.0)],
+            [dict(note=0, shift=1.0)],
+            None,
+            {},
+        ):
+            with self.assertRaises(ValueError):
+                self.expert.propose(notes, 96000, timing_edits=edits)
+        with self.assertRaises(ValueError):
+            session.retime(notes, old.marks.astype(float), [])
+        with self.assertRaises(ValueError):
+            session.retime(notes, old.marks[::-1], [])
+
     def test_motion_summary_and_abstention(self):
         t = np.arange(500) * 0.005
         f = 36.0 * np.cos(2.0 * np.pi * 5.5 * t) - 700.0 + 10.0 * t
