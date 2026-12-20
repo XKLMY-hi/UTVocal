@@ -7,7 +7,7 @@ from dataclasses import replace
 import numpy as np
 import torch
 
-from utvocal.gen2 import bank, calibration, conditioning
+from utvocal.gen2 import bank, calibration, conditioning, session
 from utvocal.gen2 import timbre as tc
 
 
@@ -37,6 +37,54 @@ class TestTimbre(unittest.TestCase):
         ]
         self.bank = bank.Bank(self.anchors)
         self.req = bank.Request("A", "ra", 69, context="-")
+
+    def test_sustain_pools_only_the_requested_voice_and_vowel(self):
+        source = bank.Bank([*self.anchors, take(6, 71, cv="ka")])
+        voice = session.Voice(source, self.field, "A")
+        onset, body, trace = voice.layers([self.req])
+        self.assertEqual(trace[0].ids, ("0", "1", "2"))
+        self.assertEqual(trace[0].nucleus_ids, ("0", "1", "2", "3", "6"))
+        self.assertGreater(abs(onset - body).max(), 0.001)
+        whole = source.resolve(self.req, whole_vowel=True)
+        np.testing.assert_allclose(body[0], tc.normalize(whole.features[: tc.DIM]), atol=1.0e-6)
+        for req in (replace(self.req, uid="0"), replace(self.req, layer="upper")):
+            a, b, rows = voice.layers([req])
+            np.testing.assert_array_equal(a, b)
+            self.assertFalse(rows[0].nucleus_ids)
+            self.assertEqual(source.resolve(req, whole_vowel=True).ids, rows[0].ids)
+        # A real effort annotation must not be averaged as unknown evidence.
+        marked = bank.Bank([*self.anchors, take(7, 69, effort=1.0, cv="ka")])
+        known = session.Voice(marked, self.field, "A")
+        a, b, rows = known.layers([self.req])
+        np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(a, known.predict([self.req])[0])
+
+    def test_layered_effort_uses_only_the_predicted_change(self):
+        voice = session.Voice(self.bank, self.field, "A")
+        requests = [self.req, replace(self.req, effort=-1.0), replace(self.req, effort=1.0)]
+        attack, body, trace = voice.layers(requests)
+        direct, _ = voice.predict(requests)
+        for lane in (attack, body):
+            np.testing.assert_allclose(
+                lane[:, :32] - lane[0, :32], direct[:, :32] - direct[0, :32], atol=1.0e-6
+            )
+        self.assertTrue(all(q.unknown_effort and q.inferred_effort for q in trace))
+
+    def test_onset_transition_never_modifies_late_vowels_or_rests(self):
+        x = tc.normalize(np.zeros((80, tc.DIM)))
+        target = np.stack([spectral(1), spectral(2)])
+        onset = np.stack([spectral(3), spectral(4)])
+        note = np.repeat([0, 1], 40)
+        active = np.ones(80, bool)
+        active[:5] = False
+        y = conditioning.condition(x, note, active, target)
+        z = conditioning.condition(x, note, active, target, attacks=onset, transition=12)
+        changed = np.flatnonzero((z != y).any(1))
+        self.assertEqual(set(changed), set(range(6, 17)) | set(range(41, 52)))
+        np.testing.assert_array_equal(z[:5], x[:5])
+        for args in (dict(attacks=onset[:1]), dict(transition=0)):
+            with self.assertRaises(ValueError):
+                conditioning.condition(x, note, active, target, **args)
 
     def test_pin_target_and_layer_are_distinct(self):
         req = replace(self.req, uid="0")

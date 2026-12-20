@@ -87,6 +87,44 @@ class Voice:
         y, rows = zip(*result, strict=True)
         return np.stack(y), rows
 
+    def layers(self, requests):
+        """Return onset and sustained-vowel targets with separate evidence IDs.
+
+        A context match can describe articulation well but be an outlier in
+        sustained color. With unlabelled effort, pool the same vowel at the
+        written register and use only the *change* predicted for an effort edit.
+        Keep an explicit source or layer intact. Evidence with known effort and
+        inferred vowels retain the direct model path.
+        """
+        req = tuple(requests)
+        y, evidence = self.predict(req)
+        attacks = y.copy()
+        nuclei = y.copy()
+        rows = list(evidence)
+        changed = []
+        for i, (r, e) in enumerate(zip(req, evidence, strict=True)):
+            if (
+                r.uid is not None
+                or r.layer is not None
+                or not e.unknown_effort
+                or e.match == "inferred_vowel"
+            ):
+                continue
+            pool = self.bank.resolve(r, whole_vowel=True)
+            if any(self.bank.takes[k].effort is not None for k in pool.ids):
+                continue
+            attacks[i] = timbre.normalize(e.features[: timbre.DIM])
+            nuclei[i] = timbre.normalize(pool.features[: timbre.DIM])
+            rows[i] = replace(e, nucleus_ids=pool.ids)
+            if r.effort != 0.0:
+                changed.append(i)
+        if changed:
+            neutral, _ = self.predict([replace(req[i], effort=0.0) for i in changed])
+            displacement = y[changed] - neutral
+            attacks[changed] = timbre.normalize(attacks[changed] + displacement)
+            nuclei[changed] = timbre.normalize(nuclei[changed] + displacement)
+        return attacks, nuclei, tuple(rows)
+
     def _observed(self, req):
         if self.response is None:
             return calibration.predict(self.bank, self.field, req, self.trust)

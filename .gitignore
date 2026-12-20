@@ -11,6 +11,8 @@
 !/examples/__init__.py
 !/examples/gen2_score.py
 !/requirements.txt
+!/tests/test_gen2_consonants.py
+!/tests/test_gen2_gestures.py
 !/tests/test_gen2_performer.py
 !/tests/test_gen2_review.py
 !/tests/test_gen2_session.py
@@ -21,9 +23,11 @@
 !/utvocal/gen2/calibration.py
 !/utvocal/gen2/completion.py
 !/utvocal/gen2/conditioning.py
+!/utvocal/gen2/consonants.py
 !/utvocal/gen2/diction.py
 !/utvocal/gen2/effort.py
 !/utvocal/gen2/events.py
+!/utvocal/gen2/gestures.py
 !/utvocal/gen2/performer.py
 !/utvocal/gen2/review.py
 !/utvocal/gen2/session.py

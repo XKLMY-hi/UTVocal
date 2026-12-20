@@ -102,6 +102,7 @@ class Evidence:
     inferred_effort: bool
     outside_register: bool
     features: np.ndarray
+    nucleus_ids: tuple[str, ...] = ()
 
 
 class Bank:
@@ -144,7 +145,7 @@ class Bank:
         except TypeError as exc:
             raise ValueError("Malformed take") from exc
 
-    def _select(self, request):
+    def _select(self, request, *, whole_vowel=False):
         if not isinstance(request, Request):
             raise ValueError("Expected a note request")
         vowel = request.syllable[-1]
@@ -163,6 +164,8 @@ class Bank:
             rows = tuple(t for t in rows if t.layer == request.layer)
         if not rows:
             raise MissingVowel("No compatible vowel in the requested voice or register")
+        if whole_vowel:
+            return rows, "vowel"
         same = tuple(t for t in rows if t.syllable == request.syllable)
         if not same:
             return rows, "vowel"
@@ -172,8 +175,8 @@ class Bank:
                 return matched, "context"
         return same, "syllable"
 
-    def resolve(self, request):
-        rows, match = self._select(request)
+    def resolve(self, request, *, whole_vowel=False):
+        rows, match = self._select(request, whole_vowel=whole_vowel)
         counts = Counter(t.clip for t in rows)
         notes = [t.pitch for t in rows]
         efforts = [t.effort for t in rows]

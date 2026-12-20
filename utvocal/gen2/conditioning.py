@@ -10,12 +10,13 @@ def _smooth(x):
     return u * u * (3.0 - 2.0 * u)
 
 
-def condition(frames, index, vowel, targets, *, amount=1.0, ramp=7):
+def condition(frames, index, vowel, targets, *, amount=1.0, ramp=7, attacks=None, transition=20):
     """Translate the stable spectrum of each vowel without flattening its motion.
 
     Inputs use the 48 relative channels defined in timbre. Positions are note
     indices in time order, vowel excludes rests and consonants. Use amount=0
-    to bypass a note. Pitch, duration and playback gain are never arguments.
+    to bypass a note. Optional attack spectra fade into the sustained targets
+    over a fixed number of frames. Pitch and playback gain are never arguments.
     """
     x, y = np.asarray(frames), np.asarray(targets)
     j, use = np.asarray(index), np.asarray(vowel)
@@ -36,6 +37,8 @@ def condition(frames, index, vowel, targets, *, amount=1.0, ramp=7):
         or use.shape != j.shape
         or type(ramp) is not int
         or ramp < 1
+        or type(transition) is not int
+        or transition < 1
         or not np.isfinite(x).all()
     ):
         raise ValueError("Invalid frame alignment or spectrum")
@@ -43,6 +46,9 @@ def condition(frames, index, vowel, targets, *, amount=1.0, ramp=7):
     if not np.isfinite(gain).all() or np.any((gain < 0.0) | (gain > 1.0)):
         raise ValueError("Use a blend in [0,1] per note")
     t = timbre.normalize(y)
+    entry = None if attacks is None else timbre.normalize(attacks)
+    if entry is not None and entry.shape != t.shape:
+        raise ValueError("Expected one onset target per note")
     z = timbre.normalize(x)
     out = x.copy()
     bounds = np.searchsorted(j, np.arange(len(t) + 1))
@@ -59,5 +65,8 @@ def condition(frames, index, vowel, targets, *, amount=1.0, ramp=7):
         displacement = t[k] - timbre.normalize(anchor)
         alpha = gain[k] * _smooth(distance / width)
         interior = ids[1:-1]
+        if entry is not None:
+            onset = 1.0 - _smooth((interior - ids[0]) / transition)
+            displacement = displacement + onset[:, None] * (entry[k] - t[k])
         out[interior] = timbre.normalize(z[interior] + alpha[1:-1, None] * displacement)
     return out
