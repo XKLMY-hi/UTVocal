@@ -46,7 +46,7 @@ input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:
 <main>
 <header><span>UTVOCAL　/　2.1</span><span>ASCEND 910B2　·　24,000 STEPS</span></header>
 <h1 lang="ja">朝の風</h1>
-<p class="sub">同一份乐谱与自动音高，已匹配响度。对比 1 和 4，听换声线后的咬字和长音。</p>
+<p class="sub">同一份乐谱与自动音高，已匹配响度。按 4 和 5 对比两套声库的咬字和长音。</p>
 <section>
 <div class="choices" role="group" aria-label="选择演唱版本">
 <button data-name="基础音色" data-file="asakaze-plain.wav">1　基础音色<small>共享模型的默认声音</small></button>
@@ -55,8 +55,9 @@ input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:
 </div>
 <div class="choices references" role="group" aria-label="声库试听参考">
 <button data-name="桃音モモ · Momo Soft" data-file="asakaze-momo-soft.wav">4　<span lang="ja">桃音モモ</span><small>Momo Soft</small></button>
+<button data-name="重音テト · Kasane Teto" data-file="asakaze-teto.wav">5　<span lang="ja">重音テト</span><small>Kasane Teto</small></button>
 </div>
-<p class="credit">4 仅供试听参考。桃音モモ Soft 声库录音和本段合成音频均不纳入 UTVocal 训练集。</p>
+<p class="credit">4、5 仅用于推理试听。两套声库的录音和这两段合成音频均不参与 UTVocal 训练。不公开音色参数或模型权重。</p>
 <div class="transport">
 <div class="row"><strong id="version"></strong><span id="clock"></span></div>
 <input type="range" min="0" max="16.25" step=".01" value="0" id="seek" aria-label="播放进度">
@@ -71,7 +72,7 @@ input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:
 <button><small>04　/　0:12</small>空に溶ける</button>
 </div>
 </section>
-<footer><span>按 1–4 原位切换。点击歌词从该句开始播放。</span>
+<footer><span>按 1–5 原位切换。点击歌词从该句开始播放。</span>
 <span><a href="asakaze.ust" download>下载乐谱</a>　<a id="file" download>保存当前 WAV</a></span></footer>
 </main>
 <script>

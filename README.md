@@ -1,6 +1,10 @@
 # UTVocal 2.1
 
-**日语 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
+**原生兼容 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
+
+UTVocal 目前支持日语 UTAU 声库。通用歌声模型独立训练，导入新声库时无需针对该声库重新训练或微调模型。
+
+导入时，引擎结合 WAV 录音和原音设定（`oto.ini`）提取音色与咬字特征，保存为音色参数。合成时，演唱专家根据乐谱和歌词生成调教，通用歌声模型结合调教与音色参数生成歌声。完成导入后，渲染无需再读取声库原始录音。
 
 [昇腾训练报告](docs/gen21/README.md) · [二代框架与示例](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2) · [验证曲线](docs/gen21/ascend.svg) · [原创乐谱](docs/gen21/asakaze.ust)
 
@@ -10,11 +14,15 @@
 
 [**▶ 01　基础音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-plain.wav)　·　[**▶ 02　换音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-clear.wav)　·　[**▶ 03　加表情**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-phrase.wav)
 
-[**▶ 04　桃音モモ · Momo Soft**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-momo-soft.wav)　**仅供试听参考。** 桃音モモ Soft 声库仅在推理时提供音色参考，声库录音和本段合成音频均不纳入 UTVocal 训练集。[音源使用条款](https://w.atwiki.jp/momonemomo/pages/39.html)
+[**▶ 04　桃音モモ · Momo Soft**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-momo-soft.wav)　·　[**▶ 05　重音テト · Kasane Teto**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-teto.wav)
 
-四版共用同一份原创乐谱和自动音高，每段 16.25 秒，48 kHz / 24 bit WAV，已匹配响度。对比 **01 和 04**，听导入声库后长元音和咬字的变化。再从第 8 秒对比 **02 和 03**，听同一音色下逐句强弱和逐音符唱法标记的效果。
+> **04、05 仅用于推理试听。** [桃音モモ Soft](https://w.atwiki.jp/momonemomo/pages/39.html) 和 [重音テト](https://kasaneteto.jp/guideline/voice.html) 的 UTAU 声库仅提供音色参考。两套声库的录音和这两段合成音频均不参与 UTVocal 训练。这里只发布成品试听，不公开声库原始录音、音色参数或模型权重。
+>
+> **Demos 04 and 05 are for inference only.** Neither the UTAU voicebanks nor these renders are used to train UTVocal. Source recordings, timbre parameters and model weights are not distributed.
 
-克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1 / 2 / 3 / 4** 可原位切换。持续元音仍有嗡鸣感，部分辅音偏弱。
+五版共用同一份原创乐谱和自动音高，每段 16.25 秒，48 kHz / 24 bit WAV，已匹配响度。对比 **01、04、05**，听同一条调教下的咬字和长音。再从第 8 秒对比 **02 和 03**，听同一音色下强弱和唱法的变化。持续元音仍有嗡鸣感，部分辅音偏弱。
+
+克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1–5** 原位切换，点击歌词可跳到对应乐句。
 
 ## 2.1 新架构
 
