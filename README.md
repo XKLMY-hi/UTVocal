@@ -10,9 +10,11 @@
 
 [**▶ 01　基础音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-plain.wav)　·　[**▶ 02　换音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-clear.wav)　·　[**▶ 03　加表情**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-phrase.wav)
 
-三段原创日语干声共用一条自动音高，每段 16.25 秒，48 kHz / 24 bit WAV。01 使用模型的基础音色，02 用程序调整元音频谱，03 保留 02 的音色并加入逐句强弱和逐音符唱法标记。建议从第 8 秒对比 02 和 03。
+[**▶ 04　桃音モモ · Momo Soft**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-momo-soft.wav)　**仅供试听参考。** 桃音モモ Soft 声库仅在推理时提供音色参考，声库录音和本段合成音频均不纳入 UTVocal 训练集。[音源使用条款](https://w.atwiki.jp/momonemomo/pages/39.html)
 
-音频已匹配响度，合成时未读取声库录音或个人音色包。克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1 / 2 / 3** 可原位切换。持续元音仍有嗡鸣感，部分辅音偏弱。
+四版共用同一份原创乐谱和自动音高，每段 16.25 秒，48 kHz / 24 bit WAV，已匹配响度。对比 **01 和 04**，听导入声库后长元音和咬字的变化。再从第 8 秒对比 **02 和 03**，听同一音色下逐句强弱和逐音符唱法标记的效果。
+
+克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1 / 2 / 3 / 4** 可原位切换。持续元音仍有嗡鸣感，部分辅音偏弱。
 
 ## 2.1 新架构
 
