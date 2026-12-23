@@ -1,14 +1,47 @@
-# UTVocal
+# UTVocal 2.1
 
-**日语 UTAU 声库的神经歌声合成引擎** · Neural singing synthesis for Japanese UTAU voicebanks
+**日语 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
 
-[快速开始](#快速开始) · [技术路线](#技术路线) · [首轮结果](#首轮结果) · [本机使用](docs/svs-local.md) · [训练与导出](docs/svs-pretrain.md) · [研发计划](docs/svs-roadmap.md) · [文档索引](docs/README.md)
+[昇腾训练报告](docs/gen21/README.md) · [二代框架与示例](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2) · [验证曲线](docs/gen21/ascend.svg) · [原创乐谱](docs/gen21/asakaze.ust)
+
+**单张昇腾 910B2 完成 24,000 步训练。** 本轮更新了 48 kHz 神经波形生成器。2.1 将声库音色、演唱调教和歌声生成分开，换声线时可以沿用同一份调教，改一颗音的音高也能保留原来的声线选择。
+
+## 试听《朝の風》
+
+[**▶ 01　基础音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-plain.wav)　·　[**▶ 02　换音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-clear.wav)　·　[**▶ 03　加表情**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-phrase.wav)
+
+三段原创日语干声共用一条自动音高，每段 16.25 秒，48 kHz / 24 bit WAV。01 使用模型的基础音色，02 用程序调整元音频谱，03 保留 02 的音色并加入逐句强弱和逐音符唱法标记。建议从第 8 秒对比 02 和 03。
+
+音频已匹配响度，合成时未读取声库录音或个人音色包。克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1 / 2 / 3** 可原位切换。持续元音仍有嗡鸣感，部分辅音偏弱。
+
+## 2.1 新架构
+
+| 模块 | 如何工作 |
+| --- | --- |
+| 分层音色参数 | 导入时利用 OTO 提取元音、音区、力度和咬字差异。合成时直接读取编译后的音色参数。 |
+| 独立演唱专家 | 从歌词和乐谱预测音高、发音时序与重音，允许预先生成调教、锁定局部曲线。 |
+| 共享歌声模型 | 结合音色、调教和表情，预测整句声学轨迹，支持逐音符切换或混合声线。 |
+| 48 kHz 波形生成器 | 用连续基频驱动周期激励，分别预测周期声与噪声的滤波响应，输出干声。 |
+
+[训练报告](docs/gen21/README.md)记录了昇腾算子适配、验证方法和本地速度。验证综合误差从 **1.105355** 降至 **0.623862**。已有调教时，五秒乐句热启动合成中位数为 GTX 1050 Ti **0.135 秒**、双线程 CPU **0.744 秒**。
+
+![UTVocal 2.1 在昇腾 910B2 上的验证综合误差全程与后段放大图](docs/gen21/ascend.svg)
+
+> **公开范围**　提供脱敏框架、程序生成输入的训练示例、音频算子自检、汇总曲线和试听。二代训练集与模型权重均未发布。公开示例可验证接口与训练流程，无法直接生成上面的试听。
+
+在 [二代分支](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2#运行-21-公开示例)运行声学训练示例，或查看[昇腾音频算子自检](https://github.com/XKLMY-hi/UTVocal/blob/codex/gen2/examples/audio_device_check.py)。
+
+---
+
+## 一代模型与命令行
+
+[快速开始](#快速开始) · [一代技术路线](#技术路线) · [首轮结果](#首轮结果) · [本机使用](docs/svs-local.md) · [训练与导出](docs/svs-pretrain.md) · [研发计划](docs/svs-roadmap.md) · [文档索引](docs/README.md)
 
 UTVocal 的目标是保留声库的音色、咬字和质感，让模型从真人演唱中学习怎样起音、连唱、换气和收尾。导入声库后，用户可以先预览 UST 乐谱的自动音高，手动改几个音，再生成 48 kHz 歌声。固定同一份调教还可以直接换声库比较。
 
-**当前为研究原型。** 首轮预训练和独立乐谱评测已完成，可通过 Python 命令行或本地常驻进程运行。[UTvTU](https://github.com/XKLMY-hi/UTvTU) 已完成[无界面联调](docs/local-worker.md)，图形界面和播放尚未接入。
+**一代为研究原型。** 首轮预训练和独立乐谱评测已完成，可通过 Python 命令行或本地常驻进程运行。[UTvTU](https://github.com/XKLMY-hi/UTvTU) 已完成[无界面联调](docs/local-worker.md)，图形界面和播放尚未接入。
 
-> 仓库提供源码、配方、测试和示例乐谱，不含训练集、声库、预训练权重或试听录音。刚克隆时可以用 CPU 跑通全流程。合成训练后的歌声需要自行[训练并导出模型](docs/svs-pretrain.md)。
+> 以下命令使用一代代码。可以用 CPU 自检整条流程。要运行经过训练的一代模型，请先[训练并导出](docs/svs-pretrain.md)。
 
 ## 技术路线
 
@@ -99,12 +132,12 @@ $py = ".\.venv\Scripts\python.exe"
 | GTX 1050 Ti 4 GB | 8.20 秒 | 26 ms | 126 ms | 133 ms |
 | Core i5-6400 | 6.69 秒 | 46 ms | 635 ms | 813 ms |
 
-## 下一步
+## 一代后续研究方向
 
-下一轮优先从更多带谱真人演唱中学习连音、颤音取舍和句尾处理，同时从声库中提取更完整的咬字与质感。怒音、假声、同角色声线融合与音符级切换列入[研发计划](docs/svs-roadmap.md)。无固定音高的音源可在独立的 [V2 材质模式](docs/unit-modes.md)中测试。
+一代的研究计划包括从更多带谱真人演唱中学习连音、颤音取舍和句尾处理，同时从声库中提取更完整的咬字与质感。怒音、假声、同角色声线融合与音符级切换列入[研发计划](docs/svs-roadmap.md)。无固定音高的音源可在独立的 [V2 材质模式](docs/unit-modes.md)中测试。
 
 ## 仓库导航与许可
 
-[当前模型](utvocal/svs/) · [示例乐谱与曲线](examples/) · [训练配方](experiments/README.md#从哪份配方开始) · [实验与评测](experiments/README.md#按问题选脚本) · [回归测试](tests/) · [全部研究文档](docs/README.md)
+[一代模型](utvocal/svs/) · [示例乐谱与曲线](examples/) · [训练配方](experiments/README.md#从哪份配方开始) · [实验与评测](experiments/README.md#按问题选脚本) · [回归测试](tests/) · [全部研究文档](docs/README.md)
 
 代码许可证待定。训练材料、权重、声库和角色的授权分别管理。[来源清单](recipes/svs_sources.json)记录资料出处、处理方式与校验信息。请将本地素材和训练产物保存在 [.gitignore](.gitignore) 列出的目录中，个人音色参数也应保留在本机。

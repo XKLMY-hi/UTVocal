@@ -41,6 +41,11 @@ character.yaml
 *.frq
 *.frc
 *.utvoice
+*.uv21
+*.uv21.*
+*.uvplan
+*.uvstyle
+*.ustx
 *.wav
 *.flac
 *.mp3
@@ -99,3 +104,8 @@ profile.json
 *.onnx.data
 *.npz
 *.npy
+
+# Reviewed dry renders of the original 2.1 example only
+!/docs/gen21/asakaze-plain.wav
+!/docs/gen21/asakaze-clear.wav
+!/docs/gen21/asakaze-phrase.wav

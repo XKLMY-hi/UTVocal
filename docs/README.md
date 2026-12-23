@@ -2,7 +2,11 @@
 
 [返回项目首页](../README.md) · [快速开始](../README.md#快速开始) · [示例乐谱](../examples/sora.ust) · [实验程序索引](../experiments/README.md)
 
-## 当前歌声模型
+## 2.1 · 昇腾训练与试听
+
+[新架构与训练报告](gen21/README.md) · [验证曲线](gen21/ascend.svg) · [试听乐谱](gen21/asakaze.ust) · [二代框架](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2)
+
+## 一代歌声模型
 
 | 想了解什么 | 建议从这里开始 |
 | --- | --- |

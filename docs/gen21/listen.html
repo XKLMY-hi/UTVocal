@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>朝の風 · UTVocal 2.1</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f2;color:#193435;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(840px,92%);margin:6vh auto}
+header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{color:#126e65;font-weight:700;font-size:14px;letter-spacing:.06em}
+h1{font-size:clamp(40px,7vw,68px);letter-spacing:-.04em;line-height:1.25;margin:20px 0 6px}
+p{margin:0}.sub,small,footer{color:#526968;font-size:14px}
+a{color:#05695b;text-underline-offset:4px}
+section{background:white;border:1px solid #d1dfdb;border-radius:20px;margin:28px 0 18px;overflow:hidden}
+.choices{display:grid;gap:10px;grid-template-columns:repeat(3,1fr);padding:20px}
+button,input{font:inherit;cursor:pointer}
+button{border:1px solid #c6d9d4;border-radius:12px;background:white;color:inherit;padding:10px 14px}
+button:hover{background:#eff7f3}
+button:focus-visible,input:focus-visible{outline:3px solid #eda448;outline-offset:2px}
+button[aria-pressed=true]{border-color:#137864;background:#dbf4e8;color:#00584c}
+.choices button{font-weight:650;text-align:left}
+.choices small{display:block;font-weight:400;margin-top:3px}
+.transport{background:#143538;color:white;padding:20px 24px}
+#clock{font-variant-numeric:tabular-nums;color:#cae5df}
+#seek{width:100%;margin:22px auto;accent-color:#5cddbb;display:block}
+#play{background:#62e0bb;border-color:#62e0bb;color:#123834;min-width:102px;font-weight:bold}
+input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:middle}
+#reset{color:white;border-color:#709393;background:transparent}
+.row div{display:flex;gap:8px;flex-wrap:wrap}
+.lines{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:18px}
+.lines button{padding:12px 4px;border-color:transparent;font-weight:600}
+.lines small{display:block;font-size:12px;font-weight:400;letter-spacing:.04em}
+.lines [aria-current=true]{background:#f1f6e9;border-color:#d4e6c3}
+#notice{color:#ffdd95;font-size:14px}
+#notice:not(:empty){margin-top:14px}
+@media(max-width:650px){.choices{grid-template-columns:1fr;padding:14px;gap:7px}.choices small{margin:0}.transport{padding:16px}.lines{padding:12px;grid-template-columns:repeat(2,1fr)}main{margin:24px auto}.row{gap:10px}section{margin-top:20px}.transport button{padding:8px 12px}}
+</style>
+</head>
+<body>
+<main>
+<header><span>UTVOCAL　/　2.1</span><span>ASCEND 910B2　·　24,000 STEPS</span></header>
+<h1 lang="ja">朝の風</h1>
+<p class="sub">同一首原创短曲，三次独立合成。先听音色变化，再听后半句的强弱和收尾。</p>
+<section>
+<div class="choices" role="group" aria-label="选择演唱版本">
+<button data-name="基础音色" data-file="asakaze-plain.wav">1　基础音色<small>共享模型的默认声音</small></button>
+<button data-name="音色变化" data-file="asakaze-clear.wav">2　音色变化<small>保留音高，调整频谱</small></button>
+<button data-name="逐音符表情" data-file="asakaze-phrase.wav">3　逐音符表情<small>沿用 2，加入强弱和气声</small></button>
+</div>
+<div class="transport">
+<div class="row"><strong id="version"></strong><span id="clock"></span></div>
+<input type="range" min="0" max="16.25" step=".01" value="0" id="seek" aria-label="播放进度">
+<div class="row"><div><button id="play">播放</button><button id="reset">从头听</button></div>
+<label><input id="loop" type="checkbox"> 循环播放</label></div>
+<p id="notice" role="status"></p>
+</div>
+<div class="lines" role="group" aria-label="跳到乐句" lang="ja">
+<button><small>01　/　0:00</small>朝の風が</button>
+<button><small>02　/　0:04</small>窓を開けた</button>
+<button><small>03　/　0:08</small>小さな歌が</button>
+<button><small>04　/　0:12</small>空に溶ける</button>
+</div>
+</section>
+<footer><span>按 1、2、3 原位切换。点击歌词从该句开始播放。</span>
+<span><a href="asakaze.ust" download>下载乐谱</a>　<a id="file" download>保存当前 WAV</a></span></footer>
+</main>
+<script>
+"use strict"
+const el=id=>document.getElementById(id)
+const buttons=Array.from(document.querySelectorAll(".choices button"))
+const phrases=Array.from(document.querySelectorAll(".lines button"))
+const tracks=buttons.map(b=>{
+  const a=new Audio()
+  a.preload="auto"
+  a.src=b.dataset.file
+  return a
+})
+let selected=0, position=0, playing=false, generation=0
+function display(){
+  el("play").textContent=playing?"暂停":"播放"
+  el("clock").textContent=position.toFixed(2)+" / 16.25 s"
+  el("seek").value=position
+  el("version").textContent=buttons[selected].dataset.name
+  el("file").href=buttons[selected].dataset.file
+  buttons.forEach((b,i)=>b.setAttribute("aria-pressed",i===selected))
+  phrases.forEach((b,i)=>b.setAttribute("aria-current",i===Math.min(3,Math.floor(position/4))))
+}
+function fail(){
+  playing=false
+  el("notice").textContent="未能播放，请确认三份 WAV 与本页在同一文件夹，再点击播放。"
+  display()
+}
+function update(){
+  const a=tracks[selected]
+  const request=++generation
+  el("notice").textContent=""
+  if(playing && position>=16.25) position=0
+  display()
+  if(a.error){fail();return}
+  if(a.readyState===0) return
+  a.currentTime=position
+  if(playing) a.play().catch(()=>{if(request===generation)fail()})
+  else a.pause()
+}
+function choose(i){
+  if(i===selected)return
+  const a=tracks[selected]
+  if(a.readyState>=1)position=a.currentTime
+  a.pause()
+  selected=i
+  update()
+}
+tracks.forEach((a,i)=>{
+  a.onloadedmetadata=()=>{if(i===selected)update()}
+  a.onerror=()=>{if(i===selected)fail()}
+  a.ontimeupdate=()=>{if(i===selected&&!a.seeking&&playing){position=a.currentTime;display()}}
+  a.onended=()=>{if(i===selected){playing=false;position=16.25;display()}}
+  buttons[i].onclick=()=>choose(i)
+})
+phrases.forEach((b,i)=>b.onclick=()=>{position=4*i;playing=true;update()})
+el("loop").onchange=()=>tracks.forEach(a=>{a.loop=el("loop").checked})
+el("play").onclick=()=>{
+  if(playing&&tracks[selected].readyState>=1)position=tracks[selected].currentTime
+  playing=!playing
+  update()
+}
+el("reset").onclick=()=>{position=0;playing=true;update()}
+el("seek").oninput=()=>{position=Number(el("seek").value);update()}
+document.addEventListener("keydown",e=>{
+  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&/^[123]$/.test(e.key))choose(Number(e.key)-1)
+})
+update()
+</script>
+</body>
+</html>
