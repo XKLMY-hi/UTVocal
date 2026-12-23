@@ -23,6 +23,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #eda448;outline-offse
 button[aria-pressed=true]{border-color:#137864;background:#dbf4e8;color:#00584c}
 .choices button{font-weight:650;text-align:left}
 .choices small{display:block;font-weight:400;margin-top:3px}
+.references{grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr));padding-top:0;padding-bottom:8px}
+.references small{display:inline;margin-left:12px}
+.credit{margin:0 20px 16px;font-size:13px;color:#446560}
 .transport{background:#143538;color:white;padding:20px 24px}
 #clock{font-variant-numeric:tabular-nums;color:#cae5df}
 #seek{width:100%;margin:22px auto;accent-color:#5cddbb;display:block}
@@ -36,20 +39,24 @@ input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:
 .lines [aria-current=true]{background:#f1f6e9;border-color:#d4e6c3}
 #notice{color:#ffdd95;font-size:14px}
 #notice:not(:empty){margin-top:14px}
-@media(max-width:650px){.choices{grid-template-columns:1fr;padding:14px;gap:7px}.choices small{margin:0}.transport{padding:16px}.lines{padding:12px;grid-template-columns:repeat(2,1fr)}main{margin:24px auto}.row{gap:10px}section{margin-top:20px}.transport button{padding:8px 12px}}
+@media(max-width:650px){.choices{grid-template-columns:1fr;padding:14px;gap:7px}.choices small{margin:0}.references{padding:0 14px 8px}.references small{margin-left:8px}.credit{margin:0 14px 12px}.transport{padding:16px}.lines{padding:12px;grid-template-columns:repeat(2,1fr)}main{margin:24px auto}.row{gap:10px}section{margin-top:20px}.transport button{padding:8px 12px}}
 </style>
 </head>
 <body>
 <main>
 <header><span>UTVOCAL　/　2.1</span><span>ASCEND 910B2　·　24,000 STEPS</span></header>
 <h1 lang="ja">朝の風</h1>
-<p class="sub">同一首原创短曲，三次独立合成。先听音色变化，再听后半句的强弱和收尾。</p>
+<p class="sub">同一份乐谱与自动音高，已匹配响度。对比 1 和 4，听换声线后的咬字和长音。</p>
 <section>
 <div class="choices" role="group" aria-label="选择演唱版本">
 <button data-name="基础音色" data-file="asakaze-plain.wav">1　基础音色<small>共享模型的默认声音</small></button>
 <button data-name="音色变化" data-file="asakaze-clear.wav">2　音色变化<small>保留音高，调整频谱</small></button>
 <button data-name="逐音符表情" data-file="asakaze-phrase.wav">3　逐音符表情<small>沿用 2，加入强弱和气声</small></button>
 </div>
+<div class="choices references" role="group" aria-label="声库试听参考">
+<button data-name="桃音モモ · Momo Soft" data-file="asakaze-momo-soft.wav">4　<span lang="ja">桃音モモ</span><small>Momo Soft</small></button>
+</div>
+<p class="credit">4 仅供试听参考。桃音モモ Soft 声库录音和本段合成音频均不纳入 UTVocal 训练集。</p>
 <div class="transport">
 <div class="row"><strong id="version"></strong><span id="clock"></span></div>
 <input type="range" min="0" max="16.25" step=".01" value="0" id="seek" aria-label="播放进度">
@@ -64,7 +71,7 @@ input[type=checkbox]{accent-color:#63d9ba;width:16px;height:16px;vertical-align:
 <button><small>04　/　0:12</small>空に溶ける</button>
 </div>
 </section>
-<footer><span>按 1、2、3 原位切换。点击歌词从该句开始播放。</span>
+<footer><span>按 1–4 原位切换。点击歌词从该句开始播放。</span>
 <span><a href="asakaze.ust" download>下载乐谱</a>　<a id="file" download>保存当前 WAV</a></span></footer>
 </main>
 <script>
@@ -90,7 +97,7 @@ function display(){
 }
 function fail(){
   playing=false
-  el("notice").textContent="未能播放，请确认三份 WAV 与本页在同一文件夹，再点击播放。"
+  el("notice").textContent="未能播放，请确认所选 WAV 与本页在同一文件夹，再点击播放。"
   display()
 }
 function update(){
@@ -130,7 +137,7 @@ el("play").onclick=()=>{
 el("reset").onclick=()=>{position=0;playing=true;update()}
 el("seek").oninput=()=>{position=Number(el("seek").value);update()}
 document.addEventListener("keydown",e=>{
-  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&/^[123]$/.test(e.key))choose(Number(e.key)-1)
+  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&/^[1-9]$/.test(e.key)&&Number(e.key)<=buttons.length)choose(Number(e.key)-1)
 })
 update()
 </script>
