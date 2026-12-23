@@ -1,8 +1,68 @@
-# UTVocal 第二代框架
+# UTVocal 2.1
 
-UTVocal 面向能逐音符编辑的歌声合成。第二代把“这句怎么唱”和“这颗音用哪条原音”分成两次计算。改声线时，编辑器能复用已确认的调教。改音高时，也能保留原音选择。
+**日语 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
 
-当前是可运行的研究框架。示例使用程序构造的音符和频谱，演示时间轴、选择与编辑流程，运行结果是参数和检查结果。它还不能独立生成可试听的歌声。
+[昇腾训练报告](docs/gen21/README.md) · [二代框架与示例](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2) · [验证曲线](docs/gen21/ascend.svg) · [原创乐谱](docs/gen21/asakaze.ust)
+
+**单张昇腾 910B2 完成 24,000 步训练。** 本轮更新了 48 kHz 神经波形生成器。2.1 将声库音色、演唱调教和歌声生成分开，换声线时可以沿用同一份调教，改一颗音的音高也能保留原来的声线选择。
+
+## 试听《朝の風》
+
+[**▶ 01　基础音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-plain.wav)　·　[**▶ 02　换音色**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-clear.wav)　·　[**▶ 03　加表情**](https://raw.githubusercontent.com/XKLMY-hi/UTVocal/master/docs/gen21/asakaze-phrase.wav)
+
+三段原创日语干声共用一条自动音高，每段 16.25 秒，48 kHz / 24 bit WAV。01 使用模型的基础音色，02 用程序调整元音频谱，03 保留 02 的音色并加入逐句强弱和逐音符唱法标记。建议从第 8 秒对比 02 和 03。
+
+音频已匹配响度，合成时未读取声库录音或个人音色包。克隆后用浏览器打开 `docs/gen21/listen.html`，按 **1 / 2 / 3** 可原位切换。持续元音仍有嗡鸣感，部分辅音偏弱。
+
+## 2.1 新架构
+
+| 模块 | 如何工作 |
+| --- | --- |
+| 分层音色参数 | 导入时利用 OTO 提取元音、音区、力度和咬字差异。合成时直接读取编译后的音色参数。 |
+| 独立演唱专家 | 从歌词和乐谱预测音高、发音时序与重音，允许预先生成调教、锁定局部曲线。 |
+| 共享歌声模型 | 结合音色、调教和表情，预测整句声学轨迹，支持逐音符切换或混合声线。 |
+| 48 kHz 波形生成器 | 用连续基频驱动周期激励，分别预测周期声与噪声的滤波响应，输出干声。 |
+
+[训练报告](docs/gen21/README.md)记录了昇腾算子适配、验证方法和本地速度。验证综合误差从 **1.105355** 降至 **0.623862**。已有调教时，五秒乐句热启动合成中位数为 GTX 1050 Ti **0.135 秒**、双线程 CPU **0.744 秒**。
+
+![UTVocal 2.1 在昇腾 910B2 上的验证综合误差全程与后段放大图](docs/gen21/ascend.svg)
+
+> **公开范围**　提供脱敏框架、程序生成输入的训练示例、音频算子自检、汇总曲线和试听。二代训练集与模型权重均未发布。公开示例可验证接口与训练流程，无法直接生成上面的试听。
+
+## 运行 2.1 公开示例
+
+使用 Python 3.10 或更新版本。在独立环境中先配置适合设备的 PyTorch，再运行以下命令。
+
+```shell
+git clone --single-branch --branch codex/gen2 https://github.com/XKLMY-hi/UTVocal.git UTVocal-gen2
+cd UTVocal-gen2
+python -m pip install -r requirements.txt
+python -m examples.gen2_score
+python -m examples.gen21_adapter
+python -m examples.gen21_train --device cpu
+python -m unittest discover -s tests -p "test_gen2*.py"
+```
+
+[声学训练示例](examples/gen21_train.py)用程序生成音符、频谱和两个音色条件，对 [SingingModel](utvocal/gen2/singing.py) 执行 24 次更新，检查有效发声区域的损失、梯度及收敛方向。它不读取录音，也不写出模型文件。示例在本地 CPU 与 CUDA 上验证。上面的 24,000 步报告记录的是实际波形生成器的训练。
+
+### 昇腾音频算子自检
+
+[独立检查程序](examples/audio_device_check.py)用生成信号对照频谱变换、逆变换、重叠相加及梯度，并在内存中测试一次优化器更新与恢复。程序自带 PyTorch 实数计算路径。在已配置匹配的 CANN 和 `torch_npu` 环境中运行第二条命令。
+
+```shell
+python -I examples/audio_device_check.py --device cpu --path real
+python -I examples/audio_device_check.py --device npu --path real
+```
+
+检查通过时，输出中的 `passed_paths` 包含 `real`。这里的计时仅覆盖音频算子。昇腾训练环境与五秒乐句的推理计时见[2.1 报告](docs/gen21/README.md)。
+
+## 2.1 怎样利用 OTO
+
+1. **在导入时读 OTO。** 宿主根据别名、切片边界、先行发声、重叠与辅音时间，定位可用的元音和清辅音。连续音的前一元音、实录音阶和已确认的力度各自保留。单独录制的带标签元音也可以通过 `Encoder.fit` 进入同一接口。
+2. **保存一组固定大小的参数。** `Encoder.enroll` 汇总声线的共性，以及随元音、音区和发声力度变化的部分。`compile_color` 另外提取清辅音和连续音的发音差异。未录制的方向依赖共享先验，不能保证还原真实发音。只想保留某个音层或某条原音的特征时，可以单独编译它。
+3. **按新谱演唱。** `SingingModel` 接收乐谱特征、演唱时钟对应的发音坐标和已编译的音色参数。它不需要 OTO、原音地址或逐音符检索。声线切换由编辑器给出的占比控制。合成时的辅音时长取自当前调教，原录音的先行发声时间不规定新谱的节奏。
+
+运行 `python -m examples.gen21_adapter` 可验证两种来源使用同一接口。示例只切换第二个音符的声线，检查第一个音符的参数和整句的能量、周期性预测保持不变。局部重唱时，`retake.select` 选取谱面区间，`retake.merge` 仅在其中未锁定的帧内融合新音高。
 
 ## 一个音符，四个选择
 
@@ -11,11 +71,11 @@ UTVocal 面向能逐音符编辑的歌声合成。第二代把“这句怎么唱
 | 编辑动作 | 接口行为 |
 | --- | --- |
 | 改谱面音高 | 规划器根据相对音程重新计算连音，手动指定的原音仍可保留 |
-| 选声线、音阶或某条原音 | 先验证发音和归属。指定项失效时返回错误，自动模式才允许退回同元音 |
+| 选声线、音阶或某条原音 | 导入时验证发音和归属并编译成参数。指定项失效时返回错误 |
 | 选 Low、Medium、High | 分别代表弱、中、强发声力度。未知的原音力度保留未知标记，音域与回放增益独立 |
 | 写入音高或演唱动作 | 可以指定直音、颤音及其时间范围，手绘音高只覆盖锁定帧 |
 
-## 两条推理路径
+## 导入和演唱规划
 
 导入前，宿主把 OTO 的别名、原始采样位置、先行发声、重叠及辅音时间交给 `review.Entry`。用户可按批次把条目标为普通发音、尾息、换气或排除，再逐条修正。只有确认过的普通发音会进入音色提取。改了采样边界或标记后，旧的对应关系会失效。呼吸变体单独按声线和用途查找，不能从别名或乐句空隙自动触发。
 
@@ -31,6 +91,10 @@ UTVocal 面向能逐音符编辑的歌声合成。第二代把“这句怎么唱
 
 若用户另选了带谱演唱，`style.demonstration` 可以从其有声区的音高观测估计长音中颤音的出现比例、深度和速度。汇总结果仅包含计数和总量，可以传给 `propose` 的 `example`。专家在新乐谱上重新安排动作，用户的手动选择优先。没有示范时，仅凭乐谱运行。
 
+## 旧版逐音符匹配接口
+
+以下接口保留给已有工程和对照实验。2.1 的固定音色参数路径可以独立工作。
+
 **分层音色**按声线、发音上下文、实录音阶、力度和具体片段保留证据。相同录音的多个片段共同分配影响。局部频谱、整体音色与同音区证据共同决定目标谱包络、相对频带功率和噪声平坦度。导入时可轮流隐藏原有音阶，再用剩余音阶估计补偿幅度。指定原音与目标音高、力度完全一致时，保留该原音的归一化频谱。
 
 当原库没有力度标注时，`Voice.layers` 可以把起音与延音分开。起音保留对应音节和上下文，延音汇集同声线、同元音在目标音区的录音。两者在元音开始后渐变。改变力度时只加入相对中档的预测变化。手动指定原音或音阶时沿用用户选择。宿主可以分别显示这两段实际使用的原音标识。
@@ -43,7 +107,7 @@ UTVocal 面向能逐音符编辑的歌声合成。第二代把“这句怎么唱
 
 `conditioning.condition` 允许分别指定谱包络的混合量 `amount` 和相对频带功率、平坦度的混合量 `detail_amount`。两者都可以逐音符设置。省略后者时沿用前者。设为零的通道保留宿主原值，起音到延音的过渡和音符两端的渐变保持同步。
 
-### 编辑元音内的强弱
+## 编辑元音内的强弱
 
 发声力度会改变声线质感。另一路 `levels.Accents` 只负责相对响度。它利用音节、谱面相对音高、乐句位置和预计的元音边界，给出五个响度目标，位置在元音时长的 15%、32%、50%、68% 和 85%。完整乐谱可共用一个响度基准。短句分块渲染时可以沿用这组结果。
 
@@ -68,19 +132,14 @@ flags = [*by_key(keys, 67, 69, choice=0, amount=0.8), Gesture(3, choice=1, start
 
 显式调用 `Excitation.upper` 时，低频周期分量保持原样，高频周期调整减半。低频噪声随音高升高而逐渐衰减，高频噪声沿用预测值。这个选项在初始化时也会产生低频衰减。需要完全旁路时，向 `color` 传入 `amount=0`。
 
-## 运行示例
+## 框架模块
 
-在仓库根目录、已安装 NumPy 和 PyTorch 的 Python 3.10 或更高版本环境中运行以下命令。
-
-```shell
-python -m examples.gen2_score
-python -m unittest discover -s tests -p "test_gen2*.py" -v
-```
-
-从 [示例程序](examples/gen2_score.py) 可以看到一次完整的参数规划。主要入口如下。
+[演唱规划示例](examples/gen2_score.py) 展示独立调教和原音选择。[2.1 音色示例](examples/gen21_adapter.py) 演示导入完成后如何用同一个声学模型合成不同声线的参数。
 
 | 文件 | 用途 |
 | --- | --- |
+| [voiceprint.py](utvocal/gen2/voiceprint.py) · [articulation_color.py](utvocal/gen2/articulation_color.py) | 编译声线、音区、发声力度和发音参数 |
+| [singing.py](utvocal/gen2/singing.py) · [retake.py](utvocal/gen2/retake.py) | 共享声学预测、逐音符混合与选区内音高修改 |
 | [session.py](utvocal/gen2/session.py) | 分别准备演唱方案、声线和可编辑的音符目标 |
 | [review.py](utvocal/gen2/review.py) | 核对原音用途、分组和特殊采样映射 |
 | [bank.py](utvocal/gen2/bank.py) | 原音标识、上下文选择和本地参数重载 |
@@ -94,11 +153,20 @@ python -m unittest discover -s tests -p "test_gen2*.py" -v
 | [inflection.py](utvocal/gen2/inflection.py) | 从示范归纳相对音高变化，调整起收与连音 |
 | [levels.py](utvocal/gen2/levels.py) | 规划每个元音的相对响度，编辑重音和渐强渐弱 |
 | [excitation.py](utvocal/gen2/excitation.py) | 可独立开关的周期与噪声源增益 |
+| [register.py](utvocal/gen2/register.py) · [register_coverage.py](utvocal/gen2/register_coverage.py) | 根据元音内部的音区证据估计变化，检查覆盖范围 |
+| [envelope_fit.py](utvocal/gen2/envelope_fit.py) · [resonance.py](utvocal/gen2/resonance.py) | 包络拟合和元音稳定区域保护 |
+| [hold_selection.py](utvocal/gen2/hold_selection.py) · [vowel_completion.py](utvocal/gen2/vowel_completion.py) | 规划颤音分配，推断缺失元音的频谱差异 |
 
-## 阶段观察
+## 早期实验 · 音色与调教
+
+下图记录较早的音色与音高实验。本轮波形生成器使用上面的昇腾验证曲线。
 
 ![分层音色与演唱音高的相对损失](docs/figures/gen2-convergence.svg)
 
 两条路径的验证损失都在前段下降，随后趋平，优化损失仍在下降。继续延长同一次优化的收益有限。图中只展示归一化的相对趋势，各曲线的起点独立。不同任务的数值不能直接比较。
 
 分开起音与延音有时会改变明暗，不同声线的变化方向可能相反。宿主可以保留按音节匹配的选项。清辅音频谱相似也不能单独证明咬字更清楚。目前仍要解决自动颤音偏多、录音稀疏时的力度推断和跨音区音色稳定性。损失曲线只能说明优化过程，还需要整句演唱、最终波形和听感对照来判断质量。
+
+## 发音边界
+
+[单调对齐](utvocal/gen2/alignment.py)根据逐帧发音分数、候选时间和时长约束，求出保持歌词顺序的最佳边界，并返回各候选位置的边缘概率。可用来提示需要人工复核的模糊位置。[穷举对照](tests/test_gen2_alignment.py)覆盖短句、单音及不可达时钟。
