@@ -151,3 +151,8 @@ $py = ".\.venv\Scripts\python.exe"
 [一代模型](utvocal/svs/) · [示例乐谱与曲线](examples/) · [训练配方](experiments/README.md#从哪份配方开始) · [实验与评测](experiments/README.md#按问题选脚本) · [回归测试](tests/) · [全部研究文档](docs/README.md)
 
 代码许可证待定。训练材料、权重、声库和角色的授权分别管理。[来源清单](recipes/svs_sources.json)记录资料出处、处理方式与校验信息。请将本地素材和训练产物保存在 [.gitignore](.gitignore) 列出的目录中，个人音色参数也应保留在本机。
+
+## 致谢
+
+- 感谢 [@DHGMM](https://github.com/DHGMM) 提供 codexPro100 账号支持。
+
