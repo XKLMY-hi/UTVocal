@@ -2,6 +2,14 @@
 
 [返回项目首页](../README.md) · [快速开始](../README.md#快速开始) · [示例乐谱](../examples/sora.ust) · [实验程序索引](../experiments/README.md)
 
+## 3.0 · 研究报告
+
+| 编号 | 研究问题 | 材料 |
+| --- | --- | --- |
+| TR-01 · 2026-12-26 | [声库条件下的可编辑演唱规划与起音控制](gen3/README.md) | [PDF](gen3/UTVocal-3.0-TR01.pdf) · [实验口径与复核方法](gen3/protocol.md) · [汇总指标](gen3/results.json) |
+
+3.0 处于本机原型验证阶段。报告区分了读谱误差、控制执行和实际听感，包含换声后的元音评估与京剧拖腔实验。
+
 ## 2.1 · 昇腾训练与试听
 
 [新架构与训练报告](gen21/README.md) · [验证曲线](gen21/ascend.svg) · [试听乐谱](gen21/asakaze.ust) · [二代框架](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2)

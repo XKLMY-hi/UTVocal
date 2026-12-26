@@ -1,0 +1,431 @@
+{
+  "report": "UTVocal 3.0 / TR-01",
+  "date": "2026-12-26",
+  "score": {
+    "works": 9,
+    "onset_windows": 27,
+    "interior_windows": 30,
+    "conditions": [
+      "M",
+      "P",
+      "A",
+      "Z"
+    ],
+    "macro_db": {
+      "all": [
+        11.100373,
+        11.011325,
+        9.147901,
+        9.103803
+      ],
+      "onset": [
+        16.42054,
+        16.290474,
+        11.324434,
+        11.307954
+      ],
+      "interior": [
+        7.945334,
+        7.866791,
+        7.866791,
+        7.823198
+      ],
+      "guide": [
+        11.39726,
+        11.348941,
+        8.980311,
+        8.961362
+      ],
+      "transcribed": [
+        10.506598,
+        10.336094,
+        9.483082,
+        9.388685
+      ],
+      "strict_guide": [
+        11.279322,
+        11.136232,
+        9.326608,
+        9.290621
+      ]
+    },
+    "song_counts": {
+      "all": 9,
+      "onset": 9,
+      "interior": 9,
+      "guide": 6,
+      "transcribed": 3,
+      "strict_guide": 3
+    },
+    "frames": {
+      "ordinary": 6677,
+      "nonordinary": 1303
+    }
+  },
+  "contrasts": {
+    "P-M": {
+      "anonymous_deltas_db": [
+        -0.111676,
+        -0.261895,
+        -0.137941,
+        0.373679,
+        -1.0709,
+        -0.048147,
+        0.267951,
+        -0.019645,
+        0.207146
+      ],
+      "mean_db": -0.08905,
+      "improved": 6,
+      "bootstrap_95_db": [
+        -0.38454,
+        0.14057
+      ]
+    },
+    "A-P": {
+      "anonymous_deltas_db": [
+        -0.76408,
+        -0.757066,
+        -1.037892,
+        -2.990619,
+        -0.701382,
+        -5.025593,
+        -1.736871,
+        -2.818089,
+        -0.939223
+      ],
+      "mean_db": -1.86342,
+      "improved": 9,
+      "bootstrap_95_db": [
+        -2.84755,
+        -1.04366
+      ]
+    },
+    "Z-A": {
+      "anonymous_deltas_db": [
+        -0.132144,
+        -0.081987,
+        -0.06906,
+        -0.009201,
+        -0.065331,
+        -0.000209,
+        -0.033428,
+        -0.021753,
+        0.016227
+      ],
+      "mean_db": -0.0441,
+      "improved": 8,
+      "bootstrap_95_db": [
+        -0.07406,
+        -0.01672
+      ]
+    }
+  },
+  "timeline": {
+    "M": {
+      "ordinary": 53883,
+      "rest": 11833,
+      "missed": 1107,
+      "false": 1357,
+      "iou": 0.955395,
+      "onset_count": 36,
+      "onset_proposal_ms": 36.602141,
+      "onset_final_ms": 71.50463,
+      "overlaps_breath": 1057,
+      "marked_breath": 1373
+    },
+    "P": {
+      "ordinary": 53883,
+      "rest": 11833,
+      "missed": 1119,
+      "false": 1357,
+      "iou": 0.955177,
+      "onset_count": 36,
+      "onset_proposal_ms": 35.995803,
+      "onset_final_ms": 71.50463,
+      "overlaps_breath": 1057,
+      "marked_breath": 1373
+    },
+    "A": {
+      "ordinary": 53883,
+      "rest": 11833,
+      "missed": 714,
+      "false": 1474,
+      "iou": 0.960475,
+      "onset_count": 36,
+      "onset_proposal_ms": 35.995803,
+      "onset_final_ms": 35.995949,
+      "overlaps_breath": 1085,
+      "marked_breath": 1373
+    }
+  },
+  "dev_position": {
+    "absolute": {
+      "progress_pct": [
+        0,
+        25,
+        50,
+        75,
+        100
+      ],
+      "band_db": [
+        13.192983,
+        6.069103,
+        5.838704,
+        5.558186,
+        5.446085
+      ],
+      "envelope_db": [
+        10.295935,
+        5.900448,
+        5.347601,
+        5.160975,
+        5.101838
+      ],
+      "shift_db": [
+        1.1583,
+        2.53524,
+        1.82765,
+        3.29721
+      ]
+    },
+    "relative": {
+      "progress_pct": [
+        0,
+        25,
+        50,
+        75,
+        100
+      ],
+      "band_db": [
+        12.854639,
+        5.628834,
+        5.730646,
+        5.349459,
+        5.237448
+      ],
+      "envelope_db": [
+        10.364876,
+        5.722325,
+        5.051548,
+        4.861833,
+        4.719505
+      ],
+      "shift_db": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "vowel_probe": {
+    "distinct_events": 61,
+    "same": [
+      {
+        "semitones": -2,
+        "observations": 68,
+        "original": 67,
+        "requested": 67,
+        "pooled": 30,
+        "speaker": 66,
+        "both": 65
+      },
+      {
+        "semitones": 0,
+        "observations": 68,
+        "original": 67,
+        "requested": 67,
+        "pooled": 33,
+        "speaker": 68,
+        "both": 67
+      },
+      {
+        "semitones": 2,
+        "observations": 68,
+        "original": 64,
+        "requested": 64,
+        "pooled": 30,
+        "speaker": 68,
+        "both": 64
+      }
+    ],
+    "replace": [
+      {
+        "semitones": -2,
+        "observations": 68,
+        "original": 37,
+        "requested": 64,
+        "pooled": 54,
+        "speaker": 60,
+        "both": 60
+      },
+      {
+        "semitones": 0,
+        "observations": 68,
+        "original": 37,
+        "requested": 64,
+        "pooled": 56,
+        "speaker": 63,
+        "both": 61
+      },
+      {
+        "semitones": 2,
+        "observations": 68,
+        "original": 25,
+        "requested": 62,
+        "pooled": 47,
+        "speaker": 65,
+        "both": 61
+      }
+    ]
+  },
+  "sustain": {
+    "periodic": [
+      {
+        "corrections": 0,
+        "probes": 45,
+        "frames": 11610,
+        "misses": 0,
+        "level_mae_db": 0.20784,
+        "brightness_mae_db": 0.85333,
+        "median_brightness_phase_error_deg": 47.15453
+      },
+      {
+        "corrections": 1,
+        "probes": 45,
+        "frames": 11610,
+        "misses": 0,
+        "level_mae_db": 0.12298,
+        "brightness_mae_db": 0.62867,
+        "median_brightness_phase_error_deg": 2.0417
+      },
+      {
+        "corrections": 2,
+        "probes": 45,
+        "frames": 11610,
+        "misses": 0,
+        "level_mae_db": 0.1091,
+        "brightness_mae_db": 0.62583,
+        "median_brightness_phase_error_deg": 1.21484
+      }
+    ],
+    "both_rounds_vs_none": [
+      45,
+      42
+    ],
+    "replay_probes": 15,
+    "replay_peak_error": 0.0,
+    "lock_unfaded_median_cents": 57.84936523,
+    "lock_faded_median_cents": 1.61981201,
+    "unrequested_breath_samples": 0
+  },
+  "natural_vowels": {
+    "bands": {
+      "singers": 12,
+      "observations": 736,
+      "macro": 0.817662
+    },
+    "frozen_random": {
+      "singers": 12,
+      "observations": 736,
+      "macro": 0.823646
+    },
+    "masked_1": {
+      "singers": 12,
+      "observations": 736,
+      "macro": 0.837084
+    },
+    "masked_2": {
+      "singers": 12,
+      "observations": 736,
+      "macro": 0.835586
+    },
+    "masked_mix": {
+      "singers": 12,
+      "observations": 736,
+      "macro": 0.820276
+    }
+  },
+  "vowel_boundaries": {
+    "boundaries": 19,
+    "depth_mae_db": 0.85434,
+    "area_fraction": 0.89936,
+    "flux_fraction": 0.24802,
+    "deep": 0
+  },
+  "runtime": {
+    "CPU1": {
+      "full_seconds": {
+        "trials": 24,
+        "p50": 0.311497,
+        "p95": 0.38866
+      },
+      "initial_seconds": 4.57965,
+      "frozen_seconds": {
+        "trials": 20,
+        "p50": 0.28863,
+        "p95": 0.327685
+      },
+      "frozen_plus_z_seconds": {
+        "trials": 20,
+        "p50": 0.348338,
+        "p95": 0.375106
+      }
+    },
+    "CPU2": {
+      "full_seconds": {
+        "trials": 24,
+        "p50": 0.309603,
+        "p95": 0.330407
+      },
+      "initial_seconds": 2.75755,
+      "frozen_seconds": {
+        "trials": 20,
+        "p50": 0.301943,
+        "p95": 0.399936
+      },
+      "frozen_plus_z_seconds": {
+        "trials": 20,
+        "p50": 0.367292,
+        "p95": 0.533354
+      }
+    },
+    "GPU1": {
+      "full_seconds": {
+        "trials": 32,
+        "p50": 0.119059,
+        "p95": 0.128702
+      },
+      "initial_seconds": 6.02688,
+      "frozen_seconds": {
+        "trials": 24,
+        "p50": 0.0969,
+        "p95": 0.10822
+      },
+      "frozen_plus_z_seconds": {
+        "trials": 24,
+        "p50": 0.146801,
+        "p95": 0.180822
+      }
+    },
+    "GPU2": {
+      "full_seconds": {
+        "trials": 32,
+        "p50": 0.113792,
+        "p95": 0.126093
+      },
+      "initial_seconds": 1.69324,
+      "frozen_seconds": {
+        "trials": 24,
+        "p50": 0.101141,
+        "p95": 0.109374
+      },
+      "frozen_plus_z_seconds": {
+        "trials": 24,
+        "p50": 0.149327,
+        "p95": 0.164373
+      }
+    }
+  }
+}

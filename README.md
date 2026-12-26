@@ -1,6 +1,22 @@
-# UTVocal 2.1
+# UTVocal
 
-**原生兼容 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
+**原生兼容 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for UTAU voicebanks
+
+[3.0 技术报告](docs/gen3/README.md) · [PDF](docs/gen3/UTVocal-3.0-TR01.pdf) · [实验复核](docs/gen3/protocol.md) · [2.1 试听](#listen-21) · [快速开始](#快速开始) · [MIT](LICENSE)
+
+## 3.0 研究进展
+
+**2026-12-26 · 本机原型验证**　UTVocal 3.0 把声库导入和演唱规划分开。导入器从录音和原音设定提取音色与咬字特征。演唱专家把乐谱写成可编辑的发音时间、音高和表情曲线。共享声学模型读取这两组条件，生成连续的 48 kHz 歌声。合成时可以换声线，也可以锁住手调音高。
+
+第一份报告研究辅音能否在音符起点之前发出。在 9 首内部留出作品上，允许独立起音最多提前 180 ms 后，36 处辅音的平均起点绝对误差从 **71.5 ms 降至 36.0 ms**。改善主要发生在起音处。普通发音也多占用了 117 帧休止或特殊标记区，因此仍需保留逐音符关闭的选项。
+
+![起音窗口的六频带平均误差由 16.29 降至 11.32 dB，音内窗口保持 7.87 dB](docs/gen3/figures/onset.svg)
+
+在本机的 5 秒测试片段上，包含演唱规划和波形生成的热启动 P95 为 GPU **0.129 秒**、CPU **0.389 秒**，取两次声库配置中较慢的一组。计时不含首次加载和编辑器。报告还讨论了[换声后如何评估元音](docs/gen3/README.md#4-换声后如何判断元音)和[京剧拖腔的控制实验](docs/gen3/README.md#5-从京剧长音到可编辑的拖腔)。
+
+**3.0 尚未发布可用模型，也未完成整句听评。** 本次公开技术报告、汇总指标和复核脚本。下方试听和二代分支均为 2.1，快速开始使用一代代码。
+
+## UTVocal 2.1
 
 UTVocal 目前支持日语 UTAU 声库。通用歌声模型独立训练，导入新声库时无需针对该声库重新训练或微调模型。
 
@@ -9,6 +25,8 @@ UTVocal 目前支持日语 UTAU 声库。通用歌声模型独立训练，导入
 [昇腾训练报告](docs/gen21/README.md) · [二代框架与示例](https://github.com/XKLMY-hi/UTVocal/tree/codex/gen2) · [验证曲线](docs/gen21/ascend.svg) · [原创乐谱](docs/gen21/asakaze.ust)
 
 **单张昇腾 910B2 完成 24,000 步训练。** 本轮更新了 48 kHz 神经波形生成器。2.1 将声库音色、演唱调教和歌声生成分开，换声线时可以沿用同一份调教，改一颗音的音高也能保留原来的声线选择。
+
+<a id="listen-21"></a>
 
 ## 试听《朝の風》
 
@@ -150,7 +168,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 [一代模型](utvocal/svs/) · [示例乐谱与曲线](examples/) · [训练配方](experiments/README.md#从哪份配方开始) · [实验与评测](experiments/README.md#按问题选脚本) · [回归测试](tests/) · [全部研究文档](docs/README.md)
 
-代码许可证待定。训练材料、权重、声库和角色的授权分别管理。[来源清单](recipes/svs_sources.json)记录资料出处、处理方式与校验信息。请将本地素材和训练产物保存在 [.gitignore](.gitignore) 列出的目录中，个人音色参数也应保留在本机。
+UTVocal 的原创代码和随附技术文档采用 [MIT 许可证](LICENSE)。试听音频、乐谱、声库、角色、音色参数、训练材料及模型权重不在这项授权内。第三方材料遵循各自的使用条款。[一代来源清单](recipes/svs_sources.json)记录了当时的资料出处与处理方式。请将本地素材、训练产物及个人音色参数保留在 [.gitignore](.gitignore) 列出的目录中。
 
 ## 致谢
 

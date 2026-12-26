@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="936" height="251" viewBox="0 0 936 251" role="img" aria-labelledby="title">
+<title id="title">绝对位置与相对位置的开发误差，五个时点，十二个频带</title>
+<g font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0" y="0" width="936" height="251" rx="0" fill="#F3F7F9"/>
+<text x="24" y="34" text-anchor="start" font-size="20" fill="#152C42" font-weight="700">声学开发误差  /  dB</text>
+<line x1="74" y1="206" x2="746" y2="206" stroke="#C8D6DD" stroke-width="1.2" stroke-linecap="round"/>
+<text x="58" y="212" text-anchor="end" font-size="16" fill="#496477" font-weight="400">4</text>
+<line x1="74" y1="159.5" x2="746" y2="159.5" stroke="#C8D6DD" stroke-width="1.2" stroke-linecap="round"/>
+<text x="58" y="165.5" text-anchor="end" font-size="16" fill="#496477" font-weight="400">7</text>
+<line x1="74" y1="113" x2="746" y2="113" stroke="#C8D6DD" stroke-width="1.2" stroke-linecap="round"/>
+<text x="58" y="119" text-anchor="end" font-size="16" fill="#496477" font-weight="400">10</text>
+<line x1="74" y1="66.5" x2="746" y2="66.5" stroke="#C8D6DD" stroke-width="1.2" stroke-linecap="round"/>
+<text x="58" y="72.5" text-anchor="end" font-size="16" fill="#496477" font-weight="400">13</text>
+<text x="82" y="235" text-anchor="middle" font-size="16" fill="#496477" font-weight="400">0%</text>
+<text x="245" y="235" text-anchor="middle" font-size="16" fill="#496477" font-weight="400">25%</text>
+<text x="408" y="235" text-anchor="middle" font-size="16" fill="#496477" font-weight="400">50%</text>
+<text x="571" y="235" text-anchor="middle" font-size="16" fill="#496477" font-weight="400">75%</text>
+<text x="734" y="235" text-anchor="middle" font-size="16" fill="#496477" font-weight="400">100%</text>
+<text x="902" y="235" text-anchor="end" font-size="16" fill="#496477" font-weight="400">短训进度</text>
+<line x1="482" y1="26" x2="514" y2="26" stroke="#48627B" stroke-width="3.5" stroke-linecap="round"/>
+<rect x="493" y="21" width="10" height="10" rx="0" fill="#48627B"/>
+<text x="526" y="33" text-anchor="start" font-size="18" fill="#48627B" font-weight="700">绝对位置</text>
+<line x1="82" y1="63.5088" x2="245" y2="173.929" stroke="#48627B" stroke-width="3" stroke-linecap="round"/>
+<line x1="245" y1="173.929" x2="408" y2="177.5" stroke="#48627B" stroke-width="3" stroke-linecap="round"/>
+<line x1="408" y1="177.5" x2="571" y2="181.848" stroke="#48627B" stroke-width="3" stroke-linecap="round"/>
+<line x1="571" y1="181.848" x2="734" y2="183.586" stroke="#48627B" stroke-width="3" stroke-linecap="round"/>
+<rect x="77" y="58.5088" width="10" height="10" rx="0" fill="#48627B"/>
+<rect x="240" y="168.929" width="10" height="10" rx="0" fill="#48627B"/>
+<rect x="403" y="172.5" width="10" height="10" rx="0" fill="#48627B"/>
+<rect x="566" y="176.848" width="10" height="10" rx="0" fill="#48627B"/>
+<rect x="729" y="178.586" width="10" height="10" rx="0" fill="#48627B"/>
+<line x1="741" y1="183.586" x2="774" y2="144" stroke="#48627B" stroke-width="1.4" stroke-linecap="round"/>
+<text x="789" y="150" text-anchor="start" font-size="20" fill="#48627B" font-weight="700">5.45 dB</text>
+<line x1="666" y1="26" x2="698" y2="26" stroke="#006D68" stroke-width="3.5" stroke-linecap="round"/>
+<circle cx="682" cy="26" r="5" fill="#006D68"/>
+<text x="710" y="33" text-anchor="start" font-size="18" fill="#006D68" font-weight="700">相对位置</text>
+<line x1="82" y1="68.7531" x2="245" y2="180.753" stroke="#006D68" stroke-width="3" stroke-linecap="round"/>
+<line x1="245" y1="180.753" x2="408" y2="179.175" stroke="#006D68" stroke-width="3" stroke-linecap="round"/>
+<line x1="408" y1="179.175" x2="571" y2="185.083" stroke="#006D68" stroke-width="3" stroke-linecap="round"/>
+<line x1="571" y1="185.083" x2="734" y2="186.82" stroke="#006D68" stroke-width="3" stroke-linecap="round"/>
+<circle cx="82" cy="68.7531" r="4.5" fill="#006D68"/>
+<circle cx="245" cy="180.753" r="4.5" fill="#006D68"/>
+<circle cx="408" cy="179.175" r="4.5" fill="#006D68"/>
+<circle cx="571" cy="185.083" r="4.5" fill="#006D68"/>
+<circle cx="734" cy="186.82" r="4.5" fill="#006D68"/>
+<line x1="741" y1="186.82" x2="774" y2="186" stroke="#006D68" stroke-width="1.4" stroke-linecap="round"/>
+<text x="789" y="192" text-anchor="start" font-size="20" fill="#006D68" font-weight="700">5.24 dB</text>
+</g>
+</svg>

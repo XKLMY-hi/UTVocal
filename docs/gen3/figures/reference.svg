@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="936" height="183" viewBox="0 0 936 183" role="img" aria-labelledby="title">
+<title id="title">固定同一份换声输出，零移调下只改变元音参照，联合命中需同时识别元音和歌手</title>
+<g font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0" y="0" width="936" height="183" rx="0" fill="#F3F7F9"/>
+<text x="25" y="32" text-anchor="start" font-size="20" fill="#152C42" font-weight="700">原音高换声  /  68 次观察</text>
+<text x="907" y="32" text-anchor="end" font-size="17" fill="#496477" font-weight="400">同一输出，三种判定条件</text>
+<text x="25" y="73" text-anchor="start" font-size="18" fill="#48627B" font-weight="700">原歌手元音中心</text>
+<rect x="237" y="57" width="528" height="17" rx="2" fill="#DEE7EC"/>
+<rect x="237" y="57" width="287.294" height="17" rx="2" fill="#48627B"/>
+<text x="909" y="73" text-anchor="end" font-size="22" fill="#48627B" font-weight="700">54.4%</text>
+<text x="25" y="115" text-anchor="start" font-size="18" fill="#006D68" font-weight="700">指定歌手元音中心</text>
+<rect x="237" y="99" width="528" height="17" rx="2" fill="#DEE7EC"/>
+<rect x="237" y="99" width="496.941" height="17" rx="2" fill="#006D68"/>
+<text x="909" y="115" text-anchor="end" font-size="22" fill="#006D68" font-weight="700">94.1%</text>
+<text x="25" y="157" text-anchor="start" font-size="18" fill="#152C42" font-weight="700">元音与歌手均命中</text>
+<rect x="237" y="141" width="528" height="17" rx="2" fill="#DEE7EC"/>
+<rect x="237" y="141" width="473.647" height="17" rx="2" fill="#152C42"/>
+<text x="909" y="157" text-anchor="end" font-size="22" fill="#152C42" font-weight="700">89.7%</text>
+</g>
+</svg>

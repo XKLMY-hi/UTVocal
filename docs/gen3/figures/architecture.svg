@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="936" height="236" viewBox="0 0 936 236" role="img" aria-labelledby="title">
+<title id="title">声库先编译，乐谱独立规划，两组条件共同驱动 48 kHz 波形生成</title>
+<g font-family="Arial, Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif">
+<rect x="0" y="0" width="936" height="236" rx="0" fill="#F3F7F9"/>
+<rect x="22" y="23" width="201" height="84" rx="6" fill="#FFFFFF"/>
+<rect x="22" y="23" width="5" height="84" rx="2" fill="#006D68"/>
+<text x="43" y="61" text-anchor="start" font-size="22" fill="#152C42" font-weight="700">UTAU 声库</text>
+<text x="43" y="89" text-anchor="start" font-size="18" fill="#496477" font-weight="400">原录音与 OTO</text>
+<line x1="232" y1="65" x2="266" y2="65" stroke="#006D68" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="258" y1="59" x2="267" y2="65" stroke="#006D68" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="258" y1="71" x2="267" y2="65" stroke="#006D68" stroke-width="2.7" stroke-linecap="round"/>
+<rect x="277" y="23" width="212" height="84" rx="6" fill="#DAF0EB"/>
+<text x="383" y="60" text-anchor="middle" font-size="22" fill="#006D68" font-weight="700">导入与核对</text>
+<text x="383" y="89" text-anchor="middle" font-size="18" fill="#152C42" font-weight="400">音色、音区与咬字</text>
+<line x1="489" y1="65" x2="516" y2="65" stroke="#006D68" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="516" y1="65" x2="516" y2="118" stroke="#006D68" stroke-width="2.5" stroke-linecap="round"/>
+<rect x="22" y="129" width="201" height="84" rx="6" fill="#FFFFFF"/>
+<rect x="22" y="129" width="5" height="84" rx="2" fill="#48627B"/>
+<text x="43" y="167" text-anchor="start" font-size="22" fill="#152C42" font-weight="700">乐谱与歌词</text>
+<text x="43" y="195" text-anchor="start" font-size="18" fill="#496477" font-weight="400">音符与发音上下文</text>
+<line x1="232" y1="171" x2="266" y2="171" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="258" y1="165" x2="267" y2="171" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="258" y1="177" x2="267" y2="171" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<rect x="277" y="129" width="212" height="84" rx="6" fill="#E4EBF2"/>
+<text x="383" y="166" text-anchor="middle" font-size="22" fill="#48627B" font-weight="700">演唱专家</text>
+<text x="383" y="195" text-anchor="middle" font-size="18" fill="#152C42" font-weight="400">时值、音高与表情</text>
+<line x1="489" y1="171" x2="516" y2="171" stroke="#48627B" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="516" y1="171" x2="516" y2="118" stroke="#48627B" stroke-width="2.5" stroke-linecap="round"/>
+<line x1="516" y1="118" x2="549" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="541" y1="112" x2="550" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="541" y1="124" x2="550" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<rect x="561" y="52" width="164" height="132" rx="7" fill="#152C42"/>
+<text x="643" y="90" text-anchor="middle" font-size="22" fill="#FFFFFF" font-weight="700">共享声学</text>
+<text x="643" y="120" text-anchor="middle" font-size="20" fill="#FFFFFF" font-weight="700">Transformer</text>
+<text x="643" y="158" text-anchor="middle" font-size="17" fill="#BFE9E4" font-weight="400">连续声学轨迹</text>
+<line x1="735" y1="118" x2="765" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="757" y1="112" x2="766" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<line x1="757" y1="124" x2="766" y2="118" stroke="#48627B" stroke-width="2.7" stroke-linecap="round"/>
+<rect x="777" y="52" width="137" height="132" rx="7" fill="#006D68"/>
+<text x="845" y="91" text-anchor="middle" font-size="21" fill="#FFFFFF" font-weight="700">波形生成</text>
+<text x="845" y="123" text-anchor="middle" font-size="18" fill="#FFFFFF" font-weight="400">周期与噪声</text>
+<text x="845" y="157" text-anchor="middle" font-size="22" fill="#FFFFFF" font-weight="700">48 kHz</text>
+</g>
+</svg>
