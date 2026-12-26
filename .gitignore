@@ -6,6 +6,7 @@
 !/docs/figures/
 !/utvocal/gen2/
 !/.gitignore
+!/LICENSE
 !/README.md
 !/docs/figures/gen2-convergence.svg
 !/examples/__init__.py

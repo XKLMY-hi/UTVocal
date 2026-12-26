@@ -1,5 +1,9 @@
 # UTVocal 2.1
 
+[3.0 研究进展](https://github.com/XKLMY-hi/UTVocal/tree/master/docs/gen3) · [MIT 许可证](LICENSE)
+
+本分支保留 2.1 的公开框架与示例。UTVocal 的原创代码和随附技术文档采用 MIT 许可证。试听音频、乐谱、声库、角色、音色参数、训练材料及模型权重不在这项授权内。第三方材料沿用各自的使用条款。
+
 **原生兼容 UTAU 声库的神经歌声合成引擎**　·　Neural singing synthesis for Japanese UTAU voicebanks
 
 UTVocal 目前支持日语 UTAU 声库。通用歌声模型独立训练，导入新声库时无需针对该声库重新训练或微调模型。
